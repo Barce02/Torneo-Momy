@@ -1,6 +1,6 @@
 {
-  "version": "1.4.5",
-  "buildTime": 1795555100000,
-  "releasedAt": "2026-11-24T22:18:00+01:00",
-  "notes": "Classifica Admin: sezione riepilogo sfide effettuate e da fare per ogni giocatore"
+  "version": "1.4.6",
+  "buildTime": 1796420300000,
+  "releasedAt": "2026-12-04T22:38:00+01:00",
+  "notes": "Calendario: aggiunto Lunedì 7 Dicembre al weekend corrente con visualizzazione delle partite già assegnate"
 }
