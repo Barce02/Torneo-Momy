@@ -9,8 +9,8 @@ function isUserAdmin(email) {
   return ADMIN_EMAILS.some(admin => admin.toLowerCase() === clean);
 }
 
-const APP_VERSION = "1.4.9";
-const APP_BUILD_TIME = 1796726800000;
+const APP_VERSION = "1.4.10";
+const APP_BUILD_TIME = 1796727500000;
 
 const ADMIN_EMAIL = "barcello.luca02@gmail.com";
 const USER_KEY = "torneo_momy_user_session_v7";
@@ -5190,6 +5190,7 @@ class App {
   }
 
   async copyScheduleForWhatsApp() {
+    if (!this.isAdmin) return;
     const data = this.getScheduleShareData();
     if (!data || data.totalMatches === 0) {
       this.showToast("Nessuna partita in programma da copiare per questa giornata.", "info");
@@ -5204,6 +5205,7 @@ class App {
   }
 
   shareScheduleOnWhatsApp() {
+    if (!this.isAdmin) return;
     const data = this.getScheduleShareData();
     if (!data || data.totalMatches === 0) {
       this.showToast("Nessuna partita in programma da condividere su WhatsApp.", "info");
@@ -5694,7 +5696,7 @@ class App {
           </div>
 
           <div class="no-print flex flex-wrap items-center gap-2">
-            ${dayMatches.length > 0 ? `
+            ${dayMatches.length > 0 && this.isAdmin && !this.viewAsUser ? `
               <button type="button" onclick="app.copyScheduleForWhatsApp()" title="Copia il programma del giorno formattato per WhatsApp" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold px-3 py-1.5 rounded-xl border border-emerald-300 shadow-2xs transition cursor-pointer flex items-center gap-1.5">
                 <svg class="w-3.5 h-3.5 text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
                 <span>Copia WhatsApp</span>
@@ -5703,6 +5705,8 @@ class App {
                 <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/></svg>
                 <span>Invia su WhatsApp</span>
               </button>
+            ` : ''}
+            ${dayMatches.length > 0 ? `
               <button type="button" onclick="app.printScheduleDay()" title="Stampa il programma campi su foglio A4 per la bacheca del circolo" class="text-xs bg-slate-800 hover:bg-slate-900 text-white font-bold px-3 py-1.5 rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5">
                 <svg class="w-3.5 h-3.5 text-yellow-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
                 <span>Stampa Bacheca</span>

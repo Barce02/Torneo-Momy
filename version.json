@@ -1,6 +1,6 @@
 {
-  "version": "1.4.9",
-  "buildTime": 1796726800000,
-  "releasedAt": "2026-12-08T11:46:40+01:00",
-  "notes": "Calendario: aggiunta condivisione WhatsApp (Copia / Invia) e stampa A4 del programma campi per la bacheca del circolo"
+  "version": "1.4.10",
+  "buildTime": 1796727500000,
+  "releasedAt": "2026-12-08T11:58:20+01:00",
+  "notes": "Calendario: pulsanti Copia WhatsApp e Invia su WhatsApp riservati esclusivamente all'Admin"
 }
