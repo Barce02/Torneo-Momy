@@ -9,8 +9,8 @@ function isUserAdmin(email) {
   return ADMIN_EMAILS.some(admin => admin.toLowerCase() === clean);
 }
 
-const APP_VERSION = "1.5.1";
-const APP_BUILD_TIME = 1796729400000;
+const APP_VERSION = "1.5.2";
+const APP_BUILD_TIME = 1796730000000;
 
 const ADMIN_EMAIL = "barcello.luca02@gmail.com";
 const USER_KEY = "torneo_momy_user_session_v7";

@@ -115,6 +115,14 @@
       return patch;
     },
 
+    async ensureFirebaseLocalPersistence() {
+      if (this.auth && typeof firebase !== "undefined" && firebase.auth && firebase.auth.Auth && firebase.auth.Auth.Persistence) {
+        try {
+          await this.auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+        } catch (e) {}
+      }
+    },
+
     hasPasswordAuthSession() {
       return !!(this.auth && this.auth.currentUser && !this.auth.currentUser.isAnonymous);
     },
@@ -222,11 +230,18 @@
         }
 
         const authParam = token ? `?auth=${token}` : "";
-        await fetch(`${FIREBASE_CONFIG.databaseURL}/torneo_momy/state.json${authParam}`, {
+        const res = await fetch(`${FIREBASE_CONFIG.databaseURL}/torneo_momy/state.json${authParam}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(patch)
         });
+        if (!res.ok && (res.status === 401 || res.status === 403) && this.isRealAdmin && !this.hasPasswordAuthSession()) {
+          this.updateSyncStatus("error", "Permesso negato");
+          if (!this._warnedExpiredCloudWrite) {
+            this._warnedExpiredCloudWrite = true;
+            this.showToast("Sessione cloud non attiva su questo dispositivo: esci e rientra una volta per salvare le modifiche su Firebase.", "warning", 5500);
+          }
+        }
       } catch (e) {
         console.warn("pushStatePatch exception:", e);
       }
@@ -247,11 +262,18 @@
         }
 
         const authParam = token ? `?auth=${token}` : "";
-        await fetch(`${FIREBASE_CONFIG.databaseURL}/torneo_momy/state.json${authParam}`, {
+        const res = await fetch(`${FIREBASE_CONFIG.databaseURL}/torneo_momy/state.json${authParam}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(cleanState)
         });
+        if (!res.ok && (res.status === 401 || res.status === 403) && this.isRealAdmin && !this.hasPasswordAuthSession()) {
+          this.updateSyncStatus("error", "Permesso negato");
+          if (!this._warnedExpiredCloudWrite) {
+            this._warnedExpiredCloudWrite = true;
+            this.showToast("Sessione cloud non attiva su questo dispositivo: esci e rientra una volta per salvare le modifiche su Firebase.", "warning", 5500);
+          }
+        }
       } catch (e) {
         console.warn("pushStateToFirebase exception:", e);
       }
@@ -296,27 +318,43 @@
         this.updateSyncStatus("connecting", "Connessione...");
 
         let syncStarted = false;
+        let initialRefreshTriggered = false;
         const startSync = () => {
-          if (syncStarted) return;
-          syncStarted = true;
-          this.setupRealtimeSync();
+          if (!syncStarted) {
+            syncStarted = true;
+            this.setupRealtimeSync();
+          }
+          if (!initialRefreshTriggered) {
+            initialRefreshTriggered = true;
+            setTimeout(() => {
+              this.forceCloudRefresh(true);
+            }, 200);
+          }
         };
 
         if (this.auth) {
+          this.ensureFirebaseLocalPersistence();
           this.auth.onAuthStateChanged((fbUser) => {
             if (!fbUser) {
-              // Se c'era una sessione utente locale non ospite ma Firebase Auth non è autenticato, forza riautenticazione una tantum
-              if (this.user && this.user.email && this.user.email !== "ospite@torneo.it") {
+              // Forza riautenticazione SOLO una tantum per vecchie sessioni pre-v1.5 non ancora migrate.
+              // Chi ha già effettuato il login con Email/Password (migratedToAuth === true) resta connesso finché non fa Logout.
+              if (this.user && this.user.email && this.user.email !== "ospite@torneo.it" && !this.user.migratedToAuth) {
                 this.forceSecurityRelogin();
               }
-              this.auth.signInAnonymously().catch(err => {
-                console.warn("Autenticazione anonima non riuscita o non ancora abilitata:", err);
+              if ((!this.user || this.user.email === "ospite@torneo.it") && !this._anonAuthUnavailable) {
+                this.auth.signInAnonymously().catch(err => {
+                  console.warn("Autenticazione anonima non riuscita o disabilitata:", err);
+                  this._anonAuthUnavailable = true;
+                  startSync();
+                });
+              } else {
                 startSync();
-              });
+              }
               return;
             }
 
             if (!fbUser.isAnonymous && fbUser.email) {
+              this._warnedExpiredCloudWrite = false;
               const fbEmail = fbUser.email.toLowerCase().trim();
               if (this.user && this.user.email && this.user.email.toLowerCase().trim() === fbEmail) {
                 if (!this.user.migratedToAuth || !this.user.authUid) {
@@ -332,8 +370,8 @@
                 startSync();
               }
             } else {
-              // Utente anonimo Firebase: se la sessione locale era un utente reale, chiedi riautenticazione sicura
-              if (this.user && this.user.email && this.user.email !== "ospite@torneo.it" && !this._isCompletingAuthLogin) {
+              // Sessione Firebase anonima: NON disconnettere utenti già autenticati con Email/Password (migratedToAuth)
+              if (this.user && this.user.email && this.user.email !== "ospite@torneo.it" && !this.user.migratedToAuth && !this._isCompletingAuthLogin) {
                 this.forceSecurityRelogin();
               }
               startSync();
@@ -342,10 +380,6 @@
         } else {
           startSync();
         }
-
-        setTimeout(() => {
-          this.forceCloudRefresh(true);
-        }, 200);
       } catch (err) {
         console.error("Errore inizializzazione Firebase:", err);
         this.updateSyncStatus("error", "Errore Firebase");
@@ -519,7 +553,7 @@
         }
       }
 
-      if (this.auth) {
+      if (this.auth && (!this.user || this.user.email === "ospite@torneo.it") && !this._anonAuthUnavailable) {
         try {
           const cred = await this.auth.signInAnonymously();
           if (cred && cred.user) {
@@ -527,22 +561,27 @@
             if (token) return token;
           }
         } catch (e) {
+          this._anonAuthUnavailable = true;
           console.warn("[Auth] signInAnonymously SDK fallito:", e);
         }
       }
 
-      try {
-        const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${FIREBASE_CONFIG.apiKey}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ returnSecureToken: true })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.idToken) return data.idToken;
+      if ((!this.user || this.user.email === "ospite@torneo.it") && !this._anonAuthUnavailable) {
+        try {
+          const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${FIREBASE_CONFIG.apiKey}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ returnSecureToken: true })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data && data.idToken) return data.idToken;
+          } else {
+            this._anonAuthUnavailable = true;
+          }
+        } catch (e) {
+          console.warn("[Auth] REST Anonymous Auth fallito:", e);
         }
-      } catch (e) {
-        console.warn("[Auth] REST Anonymous Auth fallito:", e);
       }
       return null;
     },

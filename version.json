@@ -1,6 +1,6 @@
 {
-  "version": "1.5.1",
-  "buildTime": 1796729400000,
-  "releasedAt": "2026-12-08T12:35:00+01:00",
-  "notes": "Giorni extra flessibili nel weekend (extraDates) gestibili direttamente dall'Admin"
+  "version": "1.5.2",
+  "buildTime": 1796730000000,
+  "releasedAt": "2026-12-08T12:40:00+01:00",
+  "notes": "Persistenza login stabile tra chiusure/riaperture app (LOCAL persistence + nessuna disconnessione automatica su sessioni migrate)"
 }

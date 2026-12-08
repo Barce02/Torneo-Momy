@@ -2,7 +2,7 @@
   "rules": {
     "torneo_momy": {
       "state": {
-        ".read": "auth != null",
+        ".read": true,
         ".write": "auth != null && auth.token.firebase.sign_in_provider == 'password' && (auth.token.email == 'barcello.luca02@gmail.com' || auth.token.email == 'alessia.ditullio1996@gmail.com')"
       },
       "accounts": {

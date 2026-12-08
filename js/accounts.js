@@ -672,6 +672,7 @@
       }
 
       if (this.auth) {
+        if (this.ensureFirebaseLocalPersistence) await this.ensureFirebaseLocalPersistence();
         try {
           const cred = await this.auth.createUserWithEmailAndPassword(email, newPassword);
           account.authUid = cred.user.uid;
@@ -744,6 +745,7 @@
 
       let authUid = null;
       if (this.auth) {
+        if (this.ensureFirebaseLocalPersistence) await this.ensureFirebaseLocalPersistence();
         try {
           const cred = await this.auth.createUserWithEmailAndPassword(email, password);
           authUid = cred && cred.user ? cred.user.uid : null;
@@ -822,6 +824,7 @@
 
       // 1. Tentativo diretto con Firebase Authentication (Email/Password)
       if (this.auth) {
+        if (this.ensureFirebaseLocalPersistence) await this.ensureFirebaseLocalPersistence();
         try {
           const cred = await this.auth.signInWithEmailAndPassword(email, password);
           let account = accounts[email];
@@ -899,6 +902,7 @@
 
       // Password legacy >= 6 caratteri: migrazione trasparente su Firebase Auth
       if (this.auth) {
+        if (this.ensureFirebaseLocalPersistence) await this.ensureFirebaseLocalPersistence();
         try {
           const cred = await this.auth.createUserWithEmailAndPassword(email, password);
           account.authUid = cred.user.uid;
@@ -938,6 +942,7 @@
       }
 
       if (this.auth) {
+        if (this.ensureFirebaseLocalPersistence) await this.ensureFirebaseLocalPersistence();
         try {
           const cred = await this.auth.createUserWithEmailAndPassword(email, newPassword);
           account.authUid = cred.user.uid;
@@ -1316,6 +1321,7 @@
       this.user.ranking = ranking;
       this.user.category = category;
       this.user.biometricsEnabled = biometricsEnabled;
+      this.user.migratedToAuth = true;
       delete this.user.password;
 
       // Aggiorna accounts (senza password in chiaro)
