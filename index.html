@@ -1003,6 +1003,37 @@
             <span id="group-match-p2-name" class="truncate max-w-[150px]">Atleta 2</span>
           </div>
           <p id="group-match-formula-subtitle" class="text-[11px] text-gray-500 mt-1">Partita di 1 ora continua fino alla campana</p>
+          <button type="button" id="group-match-toggle-players-btn" onclick="app.toggleEditMatchParticipants('group-match')" class="mt-2 inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-800 hover:text-blue-950 bg-white hover:bg-blue-100/70 px-2.5 py-1 rounded-lg border border-blue-200 transition cursor-pointer">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            <span>Cambia partecipanti</span>
+          </button>
+        </div>
+
+        <div id="group-match-players-panel" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Modifica Partecipanti</span>
+            <button type="button" onclick="app.swapMatchParticipants('group-match')" class="text-[11px] font-semibold text-blue-700 hover:text-blue-900 cursor-pointer">Inverti</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-gray-800 mb-1">Giocatore 1 *</label>
+              <div class="relative mb-1.5">
+                <input type="text" id="group-match-search-p1" oninput="app.filterMatchPlayer('group-match', 'p1')" placeholder="🔍 Cerca cognome o nome..." class="w-full text-xs pl-7 pr-6 py-1.5 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                <svg class="w-3.5 h-3.5 text-gray-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                <button type="button" id="group-match-clear-p1" onclick="app.clearMatchPlayerSearch('group-match', 'p1')" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs px-1 font-bold cursor-pointer">✕</button>
+              </div>
+              <select id="group-match-player1" onchange="app.onMatchParticipantSelected('group-match')" class="w-full text-xs px-3 py-2 border rounded-xl bg-white font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"></select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-gray-800 mb-1">Giocatore 2 *</label>
+              <div class="relative mb-1.5">
+                <input type="text" id="group-match-search-p2" oninput="app.filterMatchPlayer('group-match', 'p2')" placeholder="🔍 Cerca cognome o nome..." class="w-full text-xs pl-7 pr-6 py-1.5 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                <svg class="w-3.5 h-3.5 text-gray-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                <button type="button" id="group-match-clear-p2" onclick="app.clearMatchPlayerSearch('group-match', 'p2')" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs px-1 font-bold cursor-pointer">✕</button>
+              </div>
+              <select id="group-match-player2" onchange="app.onMatchParticipantSelected('group-match')" class="w-full text-xs px-3 py-2 border rounded-xl bg-white font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"></select>
+            </div>
+          </div>
         </div>
 
         <!-- Inserimento Game -->
@@ -1101,6 +1132,37 @@
             <span id="schedule-match-p1-name" class="truncate max-w-[150px]">Atleta 1</span>
             <span class="text-yellow-600 font-black text-xs">VS</span>
             <span id="schedule-match-p2-name" class="truncate max-w-[150px]">Atleta 2</span>
+          </div>
+          <button type="button" id="schedule-match-toggle-players-btn" onclick="app.toggleEditMatchParticipants('schedule-match')" class="mt-2 inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-800 hover:text-blue-950 bg-white hover:bg-blue-100/70 px-2.5 py-1 rounded-lg border border-blue-200 transition cursor-pointer">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            <span>Cambia partecipanti</span>
+          </button>
+        </div>
+
+        <div id="schedule-match-players-panel" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Modifica Partecipanti</span>
+            <button type="button" onclick="app.swapMatchParticipants('schedule-match')" class="text-[11px] font-semibold text-blue-700 hover:text-blue-900 cursor-pointer">Inverti</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-gray-800 mb-1">Giocatore 1 *</label>
+              <div class="relative mb-1.5">
+                <input type="text" id="schedule-match-search-p1" oninput="app.filterMatchPlayer('schedule-match', 'p1')" placeholder="🔍 Cerca cognome o nome..." class="w-full text-xs pl-7 pr-6 py-1.5 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                <svg class="w-3.5 h-3.5 text-gray-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                <button type="button" id="schedule-match-clear-p1" onclick="app.clearMatchPlayerSearch('schedule-match', 'p1')" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs px-1 font-bold cursor-pointer">✕</button>
+              </div>
+              <select id="schedule-match-player1" onchange="app.onMatchParticipantSelected('schedule-match')" class="w-full text-xs px-3 py-2 border rounded-xl bg-white font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"></select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-gray-800 mb-1">Giocatore 2 *</label>
+              <div class="relative mb-1.5">
+                <input type="text" id="schedule-match-search-p2" oninput="app.filterMatchPlayer('schedule-match', 'p2')" placeholder="🔍 Cerca cognome o nome..." class="w-full text-xs pl-7 pr-6 py-1.5 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                <svg class="w-3.5 h-3.5 text-gray-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                <button type="button" id="schedule-match-clear-p2" onclick="app.clearMatchPlayerSearch('schedule-match', 'p2')" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs px-1 font-bold cursor-pointer">✕</button>
+              </div>
+              <select id="schedule-match-player2" onchange="app.onMatchParticipantSelected('schedule-match')" class="w-full text-xs px-3 py-2 border rounded-xl bg-white font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"></select>
+            </div>
           </div>
         </div>
 
@@ -1585,7 +1647,7 @@
 
   <!-- Script Applicazione -->
   <script src="js/data-seed.js?v=1.4.4"></script>
-  <script src="js/tournament.js?v=1.4.7"></script>
-  <script src="js/app.js?v=1.4.7"></script>
+  <script src="js/tournament.js?v=1.4.8"></script>
+  <script src="js/app.js?v=1.4.8"></script>
 </body>
 </html>

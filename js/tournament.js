@@ -366,6 +366,17 @@ class TournamentManager {
 
       const oldWinnerId = targetMatch.winnerId;
 
+      if (updateData.player1Id !== undefined) {
+        targetMatch.player1Id = updateData.player1Id;
+        delete targetMatch.player1Name;
+      }
+      if (updateData.player2Id !== undefined) {
+        targetMatch.player2Id = updateData.player2Id;
+        delete targetMatch.player2Name;
+      }
+      if (targetMatch.winnerId && targetMatch.winnerId !== targetMatch.player1Id && targetMatch.winnerId !== targetMatch.player2Id) {
+        targetMatch.winnerId = null;
+      }
       if (updateData.scores !== undefined) targetMatch.scores = updateData.scores;
       if (updateData.winnerId !== undefined) targetMatch.winnerId = updateData.winnerId;
       if (updateData.court !== undefined) targetMatch.court = updateData.court;
@@ -555,6 +566,15 @@ class TournamentManager {
       const match = group.matches.find(m => m.id === matchId);
       if (!match) continue;
 
+      if (matchData.player1Id !== undefined) {
+        match.player1Id = matchData.player1Id;
+        delete match.player1Name;
+      }
+      if (matchData.player2Id !== undefined) {
+        match.player2Id = matchData.player2Id;
+        delete match.player2Name;
+      }
+
       // Assicura che i giocatori siano registrati in playerIds del girone
       if (!group.playerIds) group.playerIds = [];
       if (match.player1Id && !group.playerIds.includes(match.player1Id)) group.playerIds.push(match.player1Id);
@@ -565,16 +585,23 @@ class TournamentManager {
       if (matchData.p1Acceptance !== undefined) match.p1Acceptance = matchData.p1Acceptance;
       if (matchData.p2Acceptance !== undefined) match.p2Acceptance = matchData.p2Acceptance;
 
-      const g1 = matchData.games1 !== undefined && matchData.games1 !== null && matchData.games1 !== "" ? parseInt(matchData.games1, 10) : null;
-      const g2 = matchData.games2 !== undefined && matchData.games2 !== null && matchData.games2 !== "" ? parseInt(matchData.games2, 10) : null;
+      const hasGamesUpdate = matchData.games1 !== undefined || matchData.games2 !== undefined;
+      if (hasGamesUpdate) {
+        const g1 = matchData.games1 !== undefined && matchData.games1 !== null && matchData.games1 !== "" ? parseInt(matchData.games1, 10) : null;
+        const g2 = matchData.games2 !== undefined && matchData.games2 !== null && matchData.games2 !== "" ? parseInt(matchData.games2, 10) : null;
 
-      match.games1 = isNaN(g1) ? null : g1;
-      match.games2 = isNaN(g2) ? null : g2;
+        match.games1 = isNaN(g1) ? null : g1;
+        match.games2 = isNaN(g2) ? null : g2;
+      }
 
       // Aggiornamento automatico punteggio e stato quando la partita è finita
-      if (match.games1 !== null && match.games2 !== null) {
+      if (match.games1 !== null && match.games1 !== undefined && match.games2 !== null && match.games2 !== undefined) {
         match.scores = `${match.games1} - ${match.games2}`;
-        match.status = matchData.status && matchData.status !== "in_programma" ? matchData.status : "completato";
+        if (hasGamesUpdate) {
+          match.status = matchData.status && matchData.status !== "in_programma" ? matchData.status : "completato";
+        } else if (matchData.status !== undefined) {
+          match.status = matchData.status;
+        }
 
         if (match.games1 > match.games2) {
           match.winnerId = match.player1Id;
@@ -587,10 +614,18 @@ class TournamentManager {
           match.isDraw = true;
         }
       } else {
-        match.scores = matchData.scores || "";
-        match.winnerId = matchData.winnerId || null;
+        if (hasGamesUpdate || matchData.scores !== undefined) {
+          match.scores = matchData.scores || "";
+        }
+        if (hasGamesUpdate || matchData.winnerId !== undefined) {
+          match.winnerId = matchData.winnerId || null;
+        }
         match.isDraw = false;
-        match.status = matchData.status || "in_programma";
+        if (matchData.status !== undefined) {
+          match.status = matchData.status || "in_programma";
+        } else if (hasGamesUpdate) {
+          match.status = "in_programma";
+        }
       }
 
       return true;

@@ -9,8 +9,8 @@ function isUserAdmin(email) {
   return ADMIN_EMAILS.some(admin => admin.toLowerCase() === clean);
 }
 
-const APP_VERSION = "1.4.7";
-const APP_BUILD_TIME = 1796724800000;
+const APP_VERSION = "1.4.8";
+const APP_BUILD_TIME = 1796725200000;
 
 const ADMIN_EMAIL = "barcello.luca02@gmail.com";
 const USER_KEY = "torneo_momy_user_session_v7";
@@ -2855,6 +2855,7 @@ class App {
     document.getElementById("group-match-datetime").value = foundMatch.dateTime || "";
     document.getElementById("group-match-status").value = foundMatch.status || "in_programma";
 
+    this.initMatchParticipantSelectors("group-match", foundCat, foundMatch.player1Id, foundMatch.player2Id);
     this.openModal("modal-group-match");
   }
 
@@ -2881,14 +2882,34 @@ class App {
     const dateTime = document.getElementById("group-match-datetime").value;
     let status = document.getElementById("group-match-status").value;
 
+    const p1Select = document.getElementById("group-match-player1");
+    const p2Select = document.getElementById("group-match-player2");
+    const player1Id = p1Select ? p1Select.value : undefined;
+    const player2Id = p2Select ? p2Select.value : undefined;
+
+    if (p1Select && p2Select) {
+      if (!player1Id || !player2Id) {
+        this.showToast("Seleziona entrambi i giocatori.", "warning");
+        return;
+      }
+      if (player1Id === player2Id) {
+        this.showToast("Non puoi selezionare lo stesso giocatore per entrambi i lati!", "error");
+        return;
+      }
+    }
+
     // Se sono stati inseriti i game, la partita passa automaticamente a completata
     if (games1 !== "" && games2 !== "") {
       status = "completato";
     }
 
-    const updated = this.tournamentManager.updateGroupMatch(groupKey, matchId, {
+    const updatePayload = {
       games1, games2, court, dateTime, status
-    }, category);
+    };
+    if (player1Id !== undefined) updatePayload.player1Id = player1Id;
+    if (player2Id !== undefined) updatePayload.player2Id = player2Id;
+
+    const updated = this.tournamentManager.updateGroupMatch(groupKey, matchId, updatePayload, category);
 
     if (!updated) {
       this.showToast("Errore durante il salvataggio del risultato.", "error");
@@ -5654,7 +5675,7 @@ class App {
                                   <span>${isCompleted ? `Modifica (${m.scores})` : 'Inserisci Risultato'}</span>
                                 </button>
                                 <div class="flex items-center gap-1 flex-shrink-0">
-                                  <button onclick="app.openScheduleMatchModal('${item.type}', '${item.groupKey !== undefined ? item.groupKey : item.roundIndex}', '${m.id}', '${item.category}')" class="text-blue-700 hover:text-blue-900 font-bold bg-blue-50 hover:bg-blue-100 px-2 py-1.5 rounded-lg border border-blue-200 transition cursor-pointer" title="Modifica orario e campo">
+                                  <button onclick="app.openScheduleMatchModal('${item.type}', '${item.groupKey !== undefined ? item.groupKey : item.roundIndex}', '${m.id}', '${item.category}')" class="text-blue-700 hover:text-blue-900 font-bold bg-blue-50 hover:bg-blue-100 px-2 py-1.5 rounded-lg border border-blue-200 transition cursor-pointer" title="Modifica partecipanti, orario e campo">
                                     Orario
                                   </button>
                                   <button onclick="app.removeMatchSchedule('${item.type}', '${item.groupKey !== undefined ? item.groupKey : item.roundIndex}', '${m.id}', '${item.category}')" class="text-amber-700 hover:text-amber-900 font-bold bg-amber-50 hover:bg-amber-100 px-2 py-1.5 rounded-lg border border-amber-200 transition cursor-pointer" title="Libera orario e campo">
@@ -5813,7 +5834,7 @@ class App {
                         <button onclick="app.openScoreModalForMatch('${item.type}', '${item.groupKey !== undefined ? item.groupKey : item.roundIndex}', '${m.id}', '${item.category}')" class="flex-1 ${isCompleted ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300 font-bold' : 'bg-emerald-600 hover:bg-emerald-700 text-white font-black shadow-xs'} text-xs py-1.5 px-2 rounded-xl border transition cursor-pointer flex items-center justify-center gap-1">
                           <span>${isCompleted ? 'Modifica Risultato' : 'Inserisci Risultato'}</span>
                         </button>
-                        <button onclick="app.openScheduleMatchModal('${item.type}', '${item.groupKey !== undefined ? item.groupKey : item.roundIndex}', '${m.id}', '${item.category}')" class="text-blue-700 hover:text-blue-900 font-bold bg-blue-50 hover:bg-blue-100 px-2 py-1.5 rounded-lg border border-blue-200 transition cursor-pointer" title="Modifica orario e campo">
+                        <button onclick="app.openScheduleMatchModal('${item.type}', '${item.groupKey !== undefined ? item.groupKey : item.roundIndex}', '${m.id}', '${item.category}')" class="text-blue-700 hover:text-blue-900 font-bold bg-blue-50 hover:bg-blue-100 px-2 py-1.5 rounded-lg border border-blue-200 transition cursor-pointer" title="Modifica partecipanti, orario e campo">
                           Orario
                         </button>
                         <button onclick="app.removeMatchSchedule('${item.type}', '${item.groupKey !== undefined ? item.groupKey : item.roundIndex}', '${m.id}', '${item.category}')" class="text-amber-700 hover:text-amber-900 font-bold bg-amber-50 hover:bg-amber-100 px-2 py-1.5 rounded-lg border border-amber-200 transition cursor-pointer" title="Libera orario e campo">
@@ -6205,6 +6226,7 @@ class App {
     document.getElementById("schedule-match-phase-label").textContent = phaseLabel;
     document.getElementById("schedule-match-p1-name").textContent = p1 ? p1.name : "In attesa";
     document.getElementById("schedule-match-p2-name").textContent = p2 ? p2.name : "In attesa";
+    this.initMatchParticipantSelectors("schedule-match", cat, targetMatch.player1Id, targetMatch.player2Id);
 
     if (targetMatch.dateTime) {
       this.setMatchDateTimeInputs("schedule-match", targetMatch.dateTime);
@@ -6270,12 +6292,29 @@ class App {
     const dateTime = document.getElementById("schedule-match-datetime").value;
     const court = document.getElementById("schedule-match-court").value;
     const status = document.getElementById("schedule-match-status").value;
+    const p1Select = document.getElementById("schedule-match-player1");
+    const p2Select = document.getElementById("schedule-match-player2");
+    const player1Id = p1Select ? p1Select.value : undefined;
+    const player2Id = p2Select ? p2Select.value : undefined;
+
+    if (p1Select && p2Select) {
+      if (type === "group" && (!player1Id || !player2Id)) {
+        this.showToast("Seleziona entrambi i giocatori.", "warning");
+        return;
+      }
+      if (player1Id && player2Id && player1Id === player2Id) {
+        this.showToast("Non puoi selezionare lo stesso giocatore per entrambi i lati!", "error");
+        return;
+      }
+    }
 
     const updatePayload = {
       dateTime,
       court,
       status
     };
+    if (player1Id !== undefined) updatePayload.player1Id = player1Id || null;
+    if (player2Id !== undefined) updatePayload.player2Id = player2Id || null;
 
     if (type === "group") {
       this.tournamentManager.ensureGroups(category);
@@ -6432,14 +6471,99 @@ class App {
     this.populateCreateMatchSelect("p2");
   }
 
-  populateCreateMatchSelect(target = "p1", filterQuery = "") {
-    const catSelect = document.getElementById("create-match-category");
-    const cat = catSelect ? catSelect.value : "Pre Agonistica U12";
-    const selectEl = document.getElementById(target === "p1" ? "create-match-player1" : "create-match-player2");
-    const badgeEl = document.getElementById(target === "p1" ? "create-match-p1-badge" : "create-match-p2-badge");
+  getMatchModalCategory(prefix) {
+    const catEl = document.getElementById(`${prefix}-category`);
+    return (catEl && catEl.value) ? catEl.value : "Pre Agonistica U12";
+  }
+
+  initMatchParticipantSelectors(prefix, cat, player1Id = "", player2Id = "") {
+    const extraIds = [player1Id, player2Id].filter(Boolean);
+    this._matchModalExtraPlayers = this._matchModalExtraPlayers || {};
+    this._matchModalExtraPlayers[prefix] = extraIds;
+
+    const s1 = document.getElementById(`${prefix}-search-p1`);
+    const s2 = document.getElementById(`${prefix}-search-p2`);
+    if (s1) s1.value = "";
+    if (s2) s2.value = "";
+    this.updateMatchSearchClearBtn(prefix, "p1");
+    this.updateMatchSearchClearBtn(prefix, "p2");
+
+    this.populateMatchPlayerSelect(prefix, "p1", "", extraIds, cat);
+    this.populateMatchPlayerSelect(prefix, "p2", "", extraIds, cat);
+
+    const p1Select = document.getElementById(`${prefix}-player1`);
+    const p2Select = document.getElementById(`${prefix}-player2`);
+    if (p1Select) p1Select.value = player1Id || "";
+    if (p2Select) p2Select.value = player2Id || "";
+
+    const panel = document.getElementById(`${prefix}-players-panel`);
+    if (panel) panel.classList.add("hidden");
+    const btn = document.getElementById(`${prefix}-toggle-players-btn`);
+    if (btn) {
+      const span = btn.querySelector("span");
+      if (span) span.textContent = "Cambia partecipanti";
+    }
+  }
+
+  toggleEditMatchParticipants(prefix) {
+    const panel = document.getElementById(`${prefix}-players-panel`);
+    if (!panel) return;
+    const willOpen = panel.classList.contains("hidden");
+    panel.classList.toggle("hidden", !willOpen);
+    const btn = document.getElementById(`${prefix}-toggle-players-btn`);
+    if (btn) {
+      const span = btn.querySelector("span");
+      if (span) span.textContent = willOpen ? "Chiudi modifica partecipanti" : "Cambia partecipanti";
+    }
+  }
+
+  swapMatchParticipants(prefix) {
+    const p1Select = document.getElementById(`${prefix}-player1`);
+    const p2Select = document.getElementById(`${prefix}-player2`);
+    if (!p1Select || !p2Select) return;
+    const tmp = p1Select.value;
+    p1Select.value = p2Select.value;
+    p2Select.value = tmp;
+    this.onMatchParticipantSelected(prefix);
+  }
+
+  onMatchParticipantSelected(prefix) {
+    const p1Select = document.getElementById(`${prefix}-player1`);
+    const p2Select = document.getElementById(`${prefix}-player2`);
+    const p1 = p1Select && p1Select.value ? this.tournamentManager.getPlayer(p1Select.value) : null;
+    const p2 = p2Select && p2Select.value ? this.tournamentManager.getPlayer(p2Select.value) : null;
+
+    const p1NameEl = document.getElementById(`${prefix}-p1-name`);
+    const p2NameEl = document.getElementById(`${prefix}-p2-name`);
+    if (p1NameEl) p1NameEl.textContent = p1 ? p1.name : "In attesa";
+    if (p2NameEl) p2NameEl.textContent = p2 ? p2.name : "In attesa";
+
+    const p1LabelEl = document.getElementById(`${prefix}-p1-label`);
+    const p2LabelEl = document.getElementById(`${prefix}-p2-label`);
+    if (p1LabelEl) p1LabelEl.textContent = `Game ${p1 ? (p1.firstName || p1.name) : 'Atleta 1'}`;
+    if (p2LabelEl) p2LabelEl.textContent = `Game ${p2 ? (p2.firstName || p2.name) : 'Atleta 2'}`;
+  }
+
+  populateMatchPlayerSelect(prefix, target = "p1", filterQuery = "", extraPlayerIds = null, categoryOverride = null) {
+    const cat = categoryOverride || this.getMatchModalCategory(prefix);
+    const selectEl = document.getElementById(target === "p1" ? `${prefix}-player1` : `${prefix}-player2`);
+    const badgeEl = document.getElementById(target === "p1" ? `${prefix}-p1-badge` : `${prefix}-p2-badge`);
     if (!selectEl) return;
 
-    const allPlayers = this.getPlayersForCategorySorted(cat);
+    const catPlayers = this.getPlayersForCategorySorted(cat);
+    const extras = extraPlayerIds || (this._matchModalExtraPlayers && this._matchModalExtraPlayers[prefix]) || [];
+    const seenIds = new Set(catPlayers.map(p => p.id));
+    const allPlayers = [...catPlayers];
+    extras.forEach(pid => {
+      if (pid && !seenIds.has(pid)) {
+        const extraP = this.tournamentManager.getPlayer(pid);
+        if (extraP) {
+          seenIds.add(pid);
+          allPlayers.push(extraP);
+        }
+      }
+    });
+
     const q = (filterQuery || "").trim().toLowerCase();
 
     let filtered = allPlayers;
@@ -6481,30 +6605,47 @@ class App {
     } else if (q && filtered.length === 1) {
       // Se la ricerca individua esattamente 1 solo atleta, selezionalo automaticamente
       selectEl.value = filtered[0].id;
+      this.onMatchParticipantSelected(prefix);
     }
   }
 
-  filterCreateMatchPlayer(target = "p1") {
-    const inputEl = document.getElementById(target === "p1" ? "create-match-search-p1" : "create-match-search-p2");
+  filterMatchPlayer(prefix, target = "p1") {
+    const inputEl = document.getElementById(target === "p1" ? `${prefix}-search-p1` : `${prefix}-search-p2`);
     const q = inputEl ? inputEl.value : "";
-    this.updateClearBtnVisibility(target);
-    this.populateCreateMatchSelect(target, q);
+    this.updateMatchSearchClearBtn(prefix, target);
+    this.populateMatchPlayerSelect(prefix, target, q);
   }
 
-  clearCreateMatchSearch(target = "p1") {
-    const inputEl = document.getElementById(target === "p1" ? "create-match-search-p1" : "create-match-search-p2");
+  clearMatchPlayerSearch(prefix, target = "p1") {
+    const inputEl = document.getElementById(target === "p1" ? `${prefix}-search-p1` : `${prefix}-search-p2`);
     if (inputEl) inputEl.value = "";
-    this.updateClearBtnVisibility(target);
-    this.populateCreateMatchSelect(target, "");
+    this.updateMatchSearchClearBtn(prefix, target);
+    this.populateMatchPlayerSelect(prefix, target, "");
     if (inputEl) inputEl.focus();
   }
 
-  updateClearBtnVisibility(target = "p1") {
-    const inputEl = document.getElementById(target === "p1" ? "create-match-search-p1" : "create-match-search-p2");
-    const clearBtn = document.getElementById(target === "p1" ? "create-match-clear-p1" : "create-match-clear-p2");
+  updateMatchSearchClearBtn(prefix, target = "p1") {
+    const inputEl = document.getElementById(target === "p1" ? `${prefix}-search-p1` : `${prefix}-search-p2`);
+    const clearBtn = document.getElementById(target === "p1" ? `${prefix}-clear-p1` : `${prefix}-clear-p2`);
     if (!clearBtn) return;
     const hasVal = Boolean(inputEl && inputEl.value.trim().length > 0);
     clearBtn.classList.toggle("hidden", !hasVal);
+  }
+
+  populateCreateMatchSelect(target = "p1", filterQuery = "") {
+    this.populateMatchPlayerSelect("create-match", target, filterQuery);
+  }
+
+  filterCreateMatchPlayer(target = "p1") {
+    this.filterMatchPlayer("create-match", target);
+  }
+
+  clearCreateMatchSearch(target = "p1") {
+    this.clearMatchPlayerSearch("create-match", target);
+  }
+
+  updateClearBtnVisibility(target = "p1") {
+    this.updateMatchSearchClearBtn("create-match", target);
   }
 
   handleSaveCreateMatch() {
