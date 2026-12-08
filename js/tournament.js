@@ -121,9 +121,9 @@ class TournamentManager {
       });
       singleGroup.playerIds = uniquePlayerIds;
 
-      // Riferimenti di retrocompatibilità
-      this.state.categoryGroups[cat].sinner = singleGroup;
-      this.state.categoryGroups[cat].alcaraz = singleGroup;
+      // Pulizia nodi legacy duplicati (sinner / alcaraz già migrati in single)
+      delete this.state.categoryGroups[cat].sinner;
+      delete this.state.categoryGroups[cat].alcaraz;
     });
 
     if (!this.state.categoryBrackets) {
@@ -560,7 +560,7 @@ class TournamentManager {
     for (let cat of searchCats) {
       const catGroup = this.state.categoryGroups[cat];
       if (!catGroup) continue;
-      const group = catGroup[groupKey] || catGroup.single || (catGroup.sinner && catGroup.sinner.matches && catGroup.sinner.matches.some(m => m.id === matchId) ? catGroup.sinner : catGroup.alcaraz);
+      const group = catGroup[groupKey] || catGroup.single;
       if (!group || !group.matches) continue;
 
       const match = group.matches.find(m => m.id === matchId);
@@ -846,7 +846,7 @@ class TournamentManager {
     const cat = category || "Pre Agonistica U12";
     const catGroup = this.state.categoryGroups[cat];
     if (!catGroup) return [];
-    const group = catGroup.single || catGroup.sinner;
+    const group = catGroup.single;
     if (!group) return [];
 
     const catPlayers = this.getPlayersByCategory(cat)

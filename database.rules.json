@@ -1,8 +1,18 @@
 {
   "rules": {
     "torneo_momy": {
-      ".read": "auth != null",
-      ".write": "auth != null"
+      "state": {
+        ".read": "auth != null",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider == 'password' && (auth.token.email == 'barcello.luca02@gmail.com' || auth.token.email == 'alessia.ditullio1996@gmail.com')"
+      },
+      "accounts": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider == 'password' && (auth.token.email == 'barcello.luca02@gmail.com' || auth.token.email == 'alessia.ditullio1996@gmail.com')",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider == 'password' && (auth.token.email == 'barcello.luca02@gmail.com' || auth.token.email == 'alessia.ditullio1996@gmail.com')",
+        "$emailKey": {
+          ".read": "auth != null && ((!data.child('migratedToAuth').exists() || data.child('migratedToAuth').val() != true) || (auth.token.firebase.sign_in_provider == 'password' && (auth.token.email == 'barcello.luca02@gmail.com' || auth.token.email == 'alessia.ditullio1996@gmail.com' || data.child('authUid').val() == auth.uid)))",
+          ".write": "auth != null && ((auth.token.firebase.sign_in_provider == 'password' && (auth.token.email == 'barcello.luca02@gmail.com' || auth.token.email == 'alessia.ditullio1996@gmail.com')) || (auth.token.firebase.sign_in_provider == 'password' && newData.child('authUid').val() == auth.uid && (!data.exists() || !data.child('authUid').exists() || data.child('authUid').val() == auth.uid) && !newData.child('password').exists() && newData.child('role').val() != 'admin'))"
+        }
+      }
     }
   }
 }
