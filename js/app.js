@@ -9,8 +9,8 @@ function isUserAdmin(email) {
   return ADMIN_EMAILS.some(admin => admin.toLowerCase() === clean);
 }
 
-const APP_VERSION = "1.4.6";
-const APP_BUILD_TIME = 1796420300000;
+const APP_VERSION = "1.4.7";
+const APP_BUILD_TIME = 1796724800000;
 
 const ADMIN_EMAIL = "barcello.luca02@gmail.com";
 const USER_KEY = "torneo_momy_user_session_v7";
@@ -62,7 +62,7 @@ class App {
     }
 
     // Filtri calendario
-    this.scheduleSelectedDay = "sabato"; // "sabato", "domenica", "lunedi", "unscheduled", "history"
+    this.scheduleSelectedDay = "sabato"; // "sabato", "domenica", "lunedi", "martedi", "unscheduled", "history"
     this.historySelectedWeekend = null; // chiave YYYY-MM-DD del weekend selezionato nello storico
     this.scheduleCategoryFilter = "all"; // "all" o categoria specifica per il calendario
     this.schedulePhaseFilter = "all";
@@ -4516,7 +4516,7 @@ class App {
   setScheduleDay(day) {
     // Preserva la posizione di scroll attuale per non riportare la pagina in alto su smartphone
     const scrollY = window.scrollY || window.pageYOffset || (document.documentElement ? document.documentElement.scrollTop : 0) || 0;
-    this.scheduleSelectedDay = day; // "sabato", "domenica", "lunedi", "unscheduled", "history"
+    this.scheduleSelectedDay = day; // "sabato", "domenica", "lunedi", "martedi", "unscheduled", "history"
     this.renderScheduleView();
     window.scrollTo({ top: scrollY, behavior: "instant" });
     requestAnimationFrame(() => {
@@ -4565,7 +4565,7 @@ class App {
     return this.formatIsoDateLocal(dt);
   }
 
-  setWeekendDates(satDate, sunDate, monDate = undefined) {
+  setWeekendDates(satDate, sunDate, monDate = undefined, tueDate = undefined) {
     const scrollY = window.scrollY || window.pageYOffset || (document.documentElement ? document.documentElement.scrollTop : 0) || 0;
     if (!this.state.tournament) this.state.tournament = {};
     if (satDate) {
@@ -4585,6 +4585,13 @@ class App {
       }
       delete this.state.tournament.mondayDisabled;
     }
+    if ((satDate || sunDate) && tueDate === undefined) {
+      const expectedTue = this.state.tournament.sundayDate ? this.addDaysToIsoDate(this.state.tournament.sundayDate, 2) : "";
+      if (this.state.tournament.tuesdayDate && this.state.tournament.tuesdayDate !== expectedTue) {
+        delete this.state.tournament.tuesdayDate;
+      }
+      delete this.state.tournament.tuesdayDisabled;
+    }
     if (monDate !== undefined) {
       if (monDate) {
         this.state.tournament.mondayDate = monDate;
@@ -4593,6 +4600,18 @@ class App {
         delete this.state.tournament.mondayDate;
         this.state.tournament.mondayDisabled = true;
         if (this.scheduleSelectedDay === "lunedi") {
+          this.scheduleSelectedDay = "sabato";
+        }
+      }
+    }
+    if (tueDate !== undefined) {
+      if (tueDate) {
+        this.state.tournament.tuesdayDate = tueDate;
+        delete this.state.tournament.tuesdayDisabled;
+      } else {
+        delete this.state.tournament.tuesdayDate;
+        this.state.tournament.tuesdayDisabled = true;
+        if (this.scheduleSelectedDay === "martedi") {
           this.scheduleSelectedDay = "sabato";
         }
       }
@@ -4627,7 +4646,7 @@ class App {
 
     const satStr = this.formatIsoDateLocal(nextSat);
     const sunStr = this.formatIsoDateLocal(nextSun);
-    this.setWeekendDates(satStr, sunStr, undefined);
+    this.setWeekendDates(satStr, sunStr, undefined, undefined);
   }
 
   openDatePicker(inputId, evt) {
@@ -4696,6 +4715,7 @@ class App {
     let satDate = this.state.tournament?.saturdayDate || null;
     let sunDate = this.state.tournament?.sundayDate || null;
     let monDate = this.state.tournament?.mondayDate || null;
+    let tueDate = this.state.tournament?.tuesdayDate || null;
 
     if (!satDate || !sunDate) {
       (allMatches || []).forEach(item => {
@@ -4753,7 +4773,19 @@ class App {
       }
     }
 
-    return { satDate, sunDate, monDate };
+    // Martedì esteso del weekend (es. Martedì 8 Dicembre 2026 o altro martedì esplicitamente configurato / con partite assegnate)
+    if (!tueDate && !this.state.tournament?.tuesdayDisabled && sunDate) {
+      const twoDaysAfterSun = this.addDaysToIsoDate(sunDate, 2);
+      const hasTuesdayMatches = (allMatches || []).some(item => {
+        const dt = item.match && item.match.dateTime;
+        return dt && dt.substring(0, 10) === twoDaysAfterSun;
+      });
+      if (twoDaysAfterSun === "2026-12-08" || hasTuesdayMatches) {
+        tueDate = twoDaysAfterSun;
+      }
+    }
+
+    return { satDate, sunDate, monDate, tueDate };
   }
 
   formatDayDate(dateStr) {
@@ -4767,7 +4799,7 @@ class App {
     }
   }
 
-  isMatchOnDay(m, targetDay, satDate, sunDate, monDate = null) {
+  isMatchOnDay(m, targetDay, satDate, sunDate, monDate = null, tueDate = null) {
     if (!m || !m.dateTime) return false;
     const dStr = m.dateTime.substring(0, 10);
     const d = new Date(m.dateTime.length === 10 ? m.dateTime + 'T12:00:00' : m.dateTime);
@@ -4784,6 +4816,10 @@ class App {
     }
     if (targetDay === "lunedi") {
       if (monDate) return dStr === monDate;
+      return false;
+    }
+    if (targetDay === "martedi") {
+      if (tueDate) return dStr === tueDate;
       return false;
     }
     return false;
@@ -4856,7 +4892,10 @@ class App {
     let sat = new Date(dateObj);
     let sun = new Date(dateObj);
 
-    if (dStr.substring(0, 10) === "2026-12-07") {
+    if (dStr.substring(0, 10) === "2026-12-08") {
+      sat = new Date(2026, 11, 5, 12, 0, 0);
+      sun = new Date(2026, 11, 8, 12, 0, 0);
+    } else if (dStr.substring(0, 10) === "2026-12-07") {
       sat = new Date(2026, 11, 5, 12, 0, 0);
       sun = new Date(2026, 11, 7, 12, 0, 0);
     } else if (dayOfWeek === 6) {
@@ -4901,12 +4940,13 @@ class App {
     return { key, satIso, sunIso, label };
   }
 
-  getHistoricalWeekends(matches, currentSatDate, currentSunDate, currentMonDate = null) {
+  getHistoricalWeekends(matches, currentSatDate, currentSunDate, currentMonDate = null, currentTueDate = null) {
     const pastMatches = (matches || []).filter(x => {
       if (!x.match || !x.match.dateTime) return false;
-      if (this.isMatchOnDay(x.match, "sabato", currentSatDate, currentSunDate, currentMonDate)) return false;
-      if (this.isMatchOnDay(x.match, "domenica", currentSatDate, currentSunDate, currentMonDate)) return false;
-      if (currentMonDate && this.isMatchOnDay(x.match, "lunedi", currentSatDate, currentSunDate, currentMonDate)) return false;
+      if (this.isMatchOnDay(x.match, "sabato", currentSatDate, currentSunDate, currentMonDate, currentTueDate)) return false;
+      if (this.isMatchOnDay(x.match, "domenica", currentSatDate, currentSunDate, currentMonDate, currentTueDate)) return false;
+      if (currentMonDate && this.isMatchOnDay(x.match, "lunedi", currentSatDate, currentSunDate, currentMonDate, currentTueDate)) return false;
+      if (currentTueDate && this.isMatchOnDay(x.match, "martedi", currentSatDate, currentSunDate, currentMonDate, currentTueDate)) return false;
       return true;
     });
 
@@ -4926,7 +4966,8 @@ class App {
           label,
           matches: []
         });
-      } else if (dtStr === "2026-12-07" && key === "2026-12-05") {
+      } else if (key === "2026-12-05" && (dtStr === "2026-12-07" || dtStr === "2026-12-08") && sunIso > weekendMap.get(key).sunIso) {
+        weekendMap.get(key).sunIso = sunIso;
         weekendMap.get(key).label = label;
       }
       weekendMap.get(key).matches.push(item);
@@ -4943,7 +4984,7 @@ class App {
   }
 
   scrollToCourt(courtName, day) {
-    if (day && (day === "sabato" || day === "domenica" || day === "lunedi" || day === "other" || day === "history")) {
+    if (day && (day === "sabato" || day === "domenica" || day === "lunedi" || day === "martedi" || day === "other" || day === "history")) {
       this.scheduleSelectedDay = day === "other" ? "history" : day;
       this.renderScheduleView();
     }
@@ -5011,12 +5052,13 @@ class App {
     const unscheduledMatches = matchesForCategory.filter(x => !x.match.dateTime);
     const completedMatches = matchesForCategory.filter(x => x.match.status === "completato");
 
-    // Calcolo date e conteggi Sabato, Domenica & eventuale Lunedì
-    const { satDate, sunDate, monDate } = this.getTournamentWeekendDates(allMatches);
-    const satMatches = matchesForCategory.filter(x => this.isMatchOnDay(x.match, "sabato", satDate, sunDate, monDate));
-    const sunMatches = matchesForCategory.filter(x => this.isMatchOnDay(x.match, "domenica", satDate, sunDate, monDate));
-    const monMatches = monDate ? matchesForCategory.filter(x => this.isMatchOnDay(x.match, "lunedi", satDate, sunDate, monDate)) : [];
-    const historicalWeekends = this.getHistoricalWeekends(matchesForCategory, satDate, sunDate, monDate);
+    // Calcolo date e conteggi Sabato, Domenica ed eventuali Lunedì/Martedì
+    const { satDate, sunDate, monDate, tueDate } = this.getTournamentWeekendDates(allMatches);
+    const satMatches = matchesForCategory.filter(x => this.isMatchOnDay(x.match, "sabato", satDate, sunDate, monDate, tueDate));
+    const sunMatches = matchesForCategory.filter(x => this.isMatchOnDay(x.match, "domenica", satDate, sunDate, monDate, tueDate));
+    const monMatches = monDate ? matchesForCategory.filter(x => this.isMatchOnDay(x.match, "lunedi", satDate, sunDate, monDate, tueDate)) : [];
+    const tueMatches = tueDate ? matchesForCategory.filter(x => this.isMatchOnDay(x.match, "martedi", satDate, sunDate, monDate, tueDate)) : [];
+    const historicalWeekends = this.getHistoricalWeekends(matchesForCategory, satDate, sunDate, monDate, tueDate);
 
     // Seleziona il weekend predefinito nello storico se non impostato o non più valido
     if (!this.historySelectedWeekend && historicalWeekends.length > 0) {
@@ -5029,7 +5071,7 @@ class App {
     }
 
     // Se non è selezionato un giorno valido, default a sabato
-    const validScheduleDays = ["sabato", "domenica", ...(monDate ? ["lunedi"] : []), "unscheduled", "history"];
+    const validScheduleDays = ["sabato", "domenica", ...(monDate ? ["lunedi"] : []), ...(tueDate ? ["martedi"] : []), "unscheduled", "history"];
     if (this.scheduleSelectedDay === "other") {
       this.scheduleSelectedDay = "history";
     }
@@ -5044,6 +5086,13 @@ class App {
     if (monDate) {
       weekendDays.push({ key: "lunedi", label: "LUNEDÌ", titleLabel: "Lunedì", date: monDate, matches: monMatches });
     }
+    if (tueDate) {
+      weekendDays.push({ key: "martedi", label: "MARTEDÌ", titleLabel: "Martedì", date: tueDate, matches: tueMatches });
+    }
+    const dayTitles = weekendDays.map(d => d.titleLabel);
+    const daysJoinE = dayTitles.length > 1 ? `${dayTitles.slice(0, -1).join(', ')} e ${dayTitles[dayTitles.length - 1]}` : dayTitles[0];
+    const daysJoinO = dayTitles.length > 1 ? `${dayTitles.slice(0, -1).join(', ')} o ${dayTitles[dayTitles.length - 1]}` : dayTitles[0];
+    const daysSlash = dayTitles.join(' / ');
 
     // Elenco 8 campi ufficiali del Momy Sport Village (Campi 0-7)
     const courtsList = [
@@ -5107,9 +5156,10 @@ class App {
 
                 let matchDay = null;
                 if (hasDateTime) {
-                  if (this.isMatchOnDay(m, "sabato", satDate, sunDate, monDate)) matchDay = "sabato";
-                  else if (this.isMatchOnDay(m, "domenica", satDate, sunDate, monDate)) matchDay = "domenica";
-                  else if (monDate && this.isMatchOnDay(m, "lunedi", satDate, sunDate, monDate)) matchDay = "lunedi";
+                  if (this.isMatchOnDay(m, "sabato", satDate, sunDate, monDate, tueDate)) matchDay = "sabato";
+                  else if (this.isMatchOnDay(m, "domenica", satDate, sunDate, monDate, tueDate)) matchDay = "domenica";
+                  else if (monDate && this.isMatchOnDay(m, "lunedi", satDate, sunDate, monDate, tueDate)) matchDay = "lunedi";
+                  else if (tueDate && this.isMatchOnDay(m, "martedi", satDate, sunDate, monDate, tueDate)) matchDay = "martedi";
                   else {
                     const d = new Date(m.dateTime);
                     if (d.getDay() === 6) matchDay = "sabato";
@@ -5214,7 +5264,7 @@ class App {
                   <span class="text-xs font-black text-yellow-300">Profilo Collegato:</span>
                   <span class="text-xs font-bold text-white">${this.user.name || this.user.firstName || 'Atleta'}</span>
                 </div>
-                <p class="text-xs text-blue-200 mt-0.5">Non hai ancora un incontro assegnato in questo turno. Puoi consultare il programma completo degli 8 campi (Campi 0-7) per Sabato${monDate ? ', Domenica e Lunedì' : ' e Domenica'} qui sotto.</p>
+                <p class="text-xs text-blue-200 mt-0.5">Non hai ancora un incontro assegnato in questo turno. Puoi consultare il programma completo degli 8 campi (Campi 0-7) per ${daysJoinE} qui sotto.</p>
               </div>
             </div>
             ${this.user.email ? `
@@ -5257,7 +5307,7 @@ class App {
                 <span class="text-xs text-blue-200 font-medium">Gestione Ufficiale Programmazione</span>
               </div>
               <h3 class="text-lg sm:text-xl font-black text-white tracking-tight">Pannello Gestione Orari & Campi</h3>
-              <p class="text-xs text-blue-200 mt-0.5">Assegna direttamente giorno (Sabato / Domenica${monDate ? ' / Lunedì' : ''}), orario e campo (Campi 0-7) per ogni partita del torneo.</p>
+              <p class="text-xs text-blue-200 mt-0.5">Assegna direttamente giorno (${daysSlash}), orario e campo (Campi 0-7) per ogni partita del torneo.</p>
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
@@ -5316,13 +5366,33 @@ class App {
                       <span class="select-none">${this.formatDate(monDate)}</span>
                       <svg class="w-3.5 h-3.5 text-blue-950/70 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                     </span>
-                    <input type="date" id="admin-weekend-mon" value="${monDate}" onchange="app.setWeekendDates(null, null, this.value); this.blur();" onfocus="this.blur();" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10 pointer-events-none">
+                    <input type="date" id="admin-weekend-mon" value="${monDate}" onchange="app.setWeekendDates(null, null, this.value, undefined); this.blur();" onfocus="this.blur();" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10 pointer-events-none">
                   </div>
-                  <button type="button" onclick="app.setWeekendDates(null, null, '')" title="Rimuovi Lunedì da questo weekend" class="ml-0.5 w-5 h-5 rounded-md bg-blue-950/15 hover:bg-rose-600 hover:text-white text-blue-950 flex items-center justify-center text-xs font-black transition cursor-pointer">✕</button>
+                  <button type="button" onclick="app.setWeekendDates(null, null, '', undefined)" title="Rimuovi Lunedì da questo weekend" class="ml-0.5 w-5 h-5 rounded-md bg-blue-950/15 hover:bg-rose-600 hover:text-white text-blue-950 flex items-center justify-center text-xs font-black transition cursor-pointer">✕</button>
                 </div>
               ` : `
-                <button type="button" onclick="app.setWeekendDates(null, null, '${this.addDaysToIsoDate(sunDate, 1)}')" title="Aggiungi il Lunedì successivo a questo weekend" class="bg-white/15 hover:bg-white/25 text-yellow-300 font-black text-xs px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1 border border-yellow-400/50 select-none">
+                <button type="button" onclick="app.setWeekendDates(null, null, '${this.addDaysToIsoDate(sunDate, 1)}', undefined)" title="Aggiungi il Lunedì successivo a questo weekend" class="bg-white/15 hover:bg-white/25 text-yellow-300 font-black text-xs px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1 border border-yellow-400/50 select-none">
                   <span>+ Lunedì</span>
+                </button>
+              `}
+
+              ${tueDate ? `
+                <!-- Tastino Martedì Giallo -->
+                <div class="flex items-center gap-1.5 bg-yellow-400 text-blue-950 px-3 py-1.5 rounded-xl border-2 border-yellow-300 shadow-sm font-black select-none">
+                  <div onclick="app.openDatePicker('admin-weekend-tue', event)" title="Clicca per aprire il calendario e cambiare la data di Martedì" class="relative flex items-center gap-2 cursor-pointer">
+                    <svg class="w-4 h-4 text-blue-950 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    <span class="text-xs uppercase tracking-wide font-black select-none">Martedì:</span>
+                    <span class="text-xs px-2.5 py-1 bg-yellow-300 hover:bg-yellow-200 border border-yellow-600 rounded-lg text-blue-950 font-black shadow-xs select-none inline-flex items-center gap-1.5">
+                      <span class="select-none">${this.formatDate(tueDate)}</span>
+                      <svg class="w-3.5 h-3.5 text-blue-950/70 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    </span>
+                    <input type="date" id="admin-weekend-tue" value="${tueDate}" onchange="app.setWeekendDates(null, null, undefined, this.value); this.blur();" onfocus="this.blur();" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10 pointer-events-none">
+                  </div>
+                  <button type="button" onclick="app.setWeekendDates(null, null, undefined, '')" title="Rimuovi Martedì da questo weekend" class="ml-0.5 w-5 h-5 rounded-md bg-blue-950/15 hover:bg-rose-600 hover:text-white text-blue-950 flex items-center justify-center text-xs font-black transition cursor-pointer">✕</button>
+                </div>
+              ` : `
+                <button type="button" onclick="app.setWeekendDates(null, null, undefined, '${this.addDaysToIsoDate(sunDate, 2)}')" title="Aggiungi il Martedì successivo a questo weekend" class="bg-white/15 hover:bg-white/25 text-yellow-300 font-black text-xs px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1 border border-yellow-400/50 select-none">
+                  <span>+ Martedì</span>
                 </button>
               `}
 
@@ -5778,7 +5848,7 @@ class App {
             <div class="p-8 text-center bg-white rounded-2xl border border-gray-200">
               <div class="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto mb-2 font-black text-lg">✓</div>
               <h4 class="font-bold text-sm text-gray-800">Tutti gli incontri sono programmati!</h4>
-              <p class="text-xs text-gray-500 mt-1">Puoi visualizzare gli incontri selezionando Sabato${monDate ? ', Domenica o Lunedì' : ' o Domenica'} in alto.</p>
+              <p class="text-xs text-gray-500 mt-1">Puoi visualizzare gli incontri selezionando ${daysJoinO} in alto.</p>
             </div>
           ` : `
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -5933,8 +6003,14 @@ class App {
   }
 
   getNextMatchDefault(court = null, dateStr = null, fallbackCategory = null) {
-    const { satDate, sunDate, monDate } = this.getTournamentWeekendDates(this.getAllMatches());
-    const fallbackDayDate = this.scheduleSelectedDay === "domenica" ? sunDate : (this.scheduleSelectedDay === "lunedi" && monDate ? monDate : satDate);
+    const { satDate, sunDate, monDate, tueDate } = this.getTournamentWeekendDates(this.getAllMatches());
+    const dayDateMap = {
+      sabato: satDate,
+      domenica: sunDate,
+      lunedi: monDate,
+      martedi: tueDate
+    };
+    const fallbackDayDate = dayDateMap[this.scheduleSelectedDay] || satDate;
     const targetDate = dateStr || fallbackDayDate || this.formatIsoDateLocal(new Date());
     const targetCourt = court || "Campo 1 (Terra)";
 
@@ -6154,7 +6230,7 @@ class App {
 
   alignScheduleViewToMatch(dateTime) {
     if (dateTime) {
-      const { satDate, sunDate, monDate } = this.getTournamentWeekendDates(this.getAllMatches());
+      const { satDate, sunDate, monDate, tueDate } = this.getTournamentWeekendDates(this.getAllMatches());
       const dStr = dateTime.substring(0, 10);
       const d = new Date(dateTime.length === 10 ? dateTime + 'T12:00:00' : dateTime);
       if (!isNaN(d.getTime())) {
@@ -6164,6 +6240,8 @@ class App {
           this.scheduleSelectedDay = "domenica";
         } else if (monDate && dStr === monDate) {
           this.scheduleSelectedDay = "lunedi";
+        } else if (tueDate && dStr === tueDate) {
+          this.scheduleSelectedDay = "martedi";
         } else if (d.getDay() === 6) {
           this.scheduleSelectedDay = "sabato";
         } else if (d.getDay() === 0) {
@@ -6290,8 +6368,11 @@ class App {
     const phaseSelect = document.getElementById("create-match-phase");
     if (phaseSelect) phaseSelect.value = "Girone Unico";
 
-    const { satDate, sunDate, monDate } = this.getTournamentWeekendDates(this.getAllMatches());
-    const defaultDate = this.scheduleSelectedDay === "domenica" ? sunDate : (this.scheduleSelectedDay === "lunedi" && monDate ? monDate : satDate);
+    const { satDate, sunDate, monDate, tueDate } = this.getTournamentWeekendDates(this.getAllMatches());
+    const defaultDate = (this.scheduleSelectedDay === "domenica" && sunDate)
+      || (this.scheduleSelectedDay === "lunedi" && monDate)
+      || (this.scheduleSelectedDay === "martedi" && tueDate)
+      || satDate;
 
     let targetDate = defaultDate;
     if (dateTime && dateTime.length === 10) {

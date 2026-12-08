@@ -1,6 +1,6 @@
 {
-  "version": "1.4.6",
-  "buildTime": 1796420300000,
-  "releasedAt": "2026-12-04T22:38:00+01:00",
-  "notes": "Calendario: aggiunto Lunedì 7 Dicembre al weekend corrente con visualizzazione delle partite già assegnate"
+  "version": "1.4.7",
+  "buildTime": 1796724800000,
+  "releasedAt": "2026-12-08T11:13:20+01:00",
+  "notes": "Calendario: aggiunto Martedì 8 Dicembre al weekend corrente e programmata la partita Albani vs Pisciuneri alle 16:30"
 }
