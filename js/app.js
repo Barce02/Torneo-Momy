@@ -9,8 +9,8 @@ function isUserAdmin(email) {
   return ADMIN_EMAILS.some(admin => admin.toLowerCase() === clean);
 }
 
-const APP_VERSION = "1.4.8";
-const APP_BUILD_TIME = 1796725200000;
+const APP_VERSION = "1.4.9";
+const APP_BUILD_TIME = 1796726800000;
 
 const ADMIN_EMAIL = "barcello.luca02@gmail.com";
 const USER_KEY = "torneo_momy_user_session_v7";
@@ -5055,6 +5055,173 @@ class App {
     return Array.from(dates).sort();
   }
 
+  getCourtsList() {
+    return [
+      { name: "Campo 0 (Terra)", label: "Campo 0", surface: "Terra Battuta", badgeColor: "bg-amber-100 text-amber-900 border-amber-300" },
+      { name: "Campo 1 (Terra)", label: "Campo 1", surface: "Terra Battuta", badgeColor: "bg-amber-100 text-amber-900 border-amber-300" },
+      { name: "Campo 2 (Terra)", label: "Campo 2", surface: "Terra Battuta", badgeColor: "bg-amber-100 text-amber-900 border-amber-300" },
+      { name: "Campo 3 (Greenset)", label: "Campo 3", surface: "Greenset", badgeColor: "bg-emerald-100 text-emerald-900 border-emerald-300" },
+      { name: "Campo 4 (Greenset)", label: "Campo 4", surface: "Greenset", badgeColor: "bg-emerald-100 text-emerald-900 border-emerald-300" },
+      { name: "Campo 5 (Terra)", label: "Campo 5", surface: "Terra Battuta", badgeColor: "bg-amber-100 text-amber-900 border-amber-300" },
+      { name: "Campo 6 (Terra)", label: "Campo 6", surface: "Terra Battuta", badgeColor: "bg-amber-100 text-amber-900 border-amber-300" },
+      { name: "Campo 7 (Terra)", label: "Campo 7", surface: "Terra Battuta", badgeColor: "bg-amber-100 text-amber-900 border-amber-300" }
+    ];
+  }
+
+  formatLongDayDate(dateStr, fallbackLabel = "") {
+    if (!dateStr) return fallbackLabel;
+    try {
+      const d = new Date(dateStr.length === 10 ? dateStr + 'T12:00:00' : dateStr);
+      if (isNaN(d.getTime())) return fallbackLabel || dateStr;
+      const formatted = d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+    } catch (e) {
+      return fallbackLabel || dateStr;
+    }
+  }
+
+  getFilteredScheduleDayMatches(matches) {
+    return (matches || []).filter(item => {
+      if (this.scheduleSearchQuery) {
+        const q = this.scheduleSearchQuery.toLowerCase().trim();
+        const p1 = this.tournamentManager.getPlayer(item.match.player1Id);
+        const p2 = this.tournamentManager.getPlayer(item.match.player2Id);
+        const p1Name = (p1 ? p1.name : (item.match.player1Id || '')).toLowerCase();
+        const p2Name = (p2 ? p2.name : (item.match.player2Id || '')).toLowerCase();
+        if (!p1Name.includes(q) && !p2Name.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  getScheduleShareData() {
+    const allMatches = this.getAllMatches();
+    const categoryFilter = this.scheduleCategoryFilter || "all";
+    const matchesForCategory = categoryFilter === "all"
+      ? allMatches
+      : allMatches.filter(x => x.category === categoryFilter);
+
+    const { satDate, sunDate, monDate, tueDate } = this.getTournamentWeekendDates(allMatches);
+    const dayMeta = {
+      sabato: { label: "Sabato", date: satDate },
+      domenica: { label: "Domenica", date: sunDate },
+      lunedi: monDate ? { label: "Lunedì", date: monDate } : null,
+      martedi: tueDate ? { label: "Martedì", date: tueDate } : null
+    }[this.scheduleSelectedDay];
+
+    if (!dayMeta) return null;
+
+    const rawDayMatches = matchesForCategory.filter(x =>
+      this.isMatchOnDay(x.match, this.scheduleSelectedDay, satDate, sunDate, monDate, tueDate)
+    );
+    const dayMatches = this.getFilteredScheduleDayMatches(rawDayMatches);
+    const courtsList = this.getCourtsList();
+
+    const courts = [];
+    courtsList.forEach(court => {
+      const matches = dayMatches
+        .filter(item => this.isMatchOnCourt(item.match, court))
+        .sort((a, b) => new Date(a.match.dateTime) - new Date(b.match.dateTime));
+      if (matches.length > 0) {
+        courts.push({ court, matches });
+      }
+    });
+
+    const dateLong = this.formatLongDayDate(dayMeta.date, dayMeta.label);
+    const lines = [
+      `🎾 *TORNEO MOMY 26/27*`,
+      `📅 *${dateLong}*`
+    ];
+    if (categoryFilter !== "all") {
+      lines.push(`🏷️ _Categoria: ${categoryFilter}_`);
+    }
+    lines.push("");
+
+    courts.forEach(({ court, matches }) => {
+      lines.push(`🏟️ *${court.name}*`);
+      matches.forEach(item => {
+        const m = item.match;
+        const p1 = this.tournamentManager.getPlayer(m.player1Id);
+        const p2 = this.tournamentManager.getPlayer(m.player2Id);
+        const p1Name = p1 ? p1.name : (m.player1Id || "In attesa");
+        const p2Name = p2 ? p2.name : (m.player2Id || "In attesa");
+        const timeStr = m.dateTime ? new Date(m.dateTime).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : "--:--";
+        const scorePart = (m.status === "completato" && m.scores) ? ` ✅ *${m.scores}*` : "";
+        const catPart = categoryFilter === "all" ? ` _(${item.category})_` : "";
+        lines.push(`• *${timeStr}* — ${p1Name} vs ${p2Name}${scorePart}${catPart}`);
+      });
+      lines.push("");
+    });
+
+    lines.push(`📍 Momy Sport Village`);
+
+    return {
+      dayLabel: dayMeta.label,
+      date: dayMeta.date,
+      dateLong,
+      categoryFilter,
+      totalMatches: dayMatches.length,
+      courts,
+      whatsappText: lines.join("\n")
+    };
+  }
+
+  async copyTextToClipboard(text) {
+    if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (e) {}
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return !!ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async copyScheduleForWhatsApp() {
+    const data = this.getScheduleShareData();
+    if (!data || data.totalMatches === 0) {
+      this.showToast("Nessuna partita in programma da copiare per questa giornata.", "info");
+      return;
+    }
+    const copied = await this.copyTextToClipboard(data.whatsappText);
+    if (copied) {
+      this.showToast(`Programma di ${data.dayLabel} copiato per WhatsApp!`, "success");
+    } else {
+      this.showToast("Impossibile copiare automaticamente il testo.", "error");
+    }
+  }
+
+  shareScheduleOnWhatsApp() {
+    const data = this.getScheduleShareData();
+    if (!data || data.totalMatches === 0) {
+      this.showToast("Nessuna partita in programma da condividere su WhatsApp.", "info");
+      return;
+    }
+    const url = `https://wa.me/?text=${encodeURIComponent(data.whatsappText)}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  printScheduleDay() {
+    const data = this.getScheduleShareData();
+    if (!data || data.totalMatches === 0) {
+      this.showToast("Nessuna partita in programma da stampare per questa giornata.", "info");
+      return;
+    }
+    window.print();
+  }
+
   renderScheduleView() {
     const container = document.getElementById("schedule-container");
     if (!container) return;
@@ -5116,16 +5283,7 @@ class App {
     const daysSlash = dayTitles.join(' / ');
 
     // Elenco 8 campi ufficiali del Momy Sport Village (Campi 0-7)
-    const courtsList = [
-      { name: "Campo 0 (Terra)", label: "Campo 0", surface: "Terra Battuta", badgeColor: "bg-amber-100 text-amber-900 border-amber-300" },
-      { name: "Campo 1 (Terra)", label: "Campo 1", surface: "Terra Battuta", badgeColor: "bg-amber-100 text-amber-900 border-amber-300" },
-      { name: "Campo 2 (Terra)", label: "Campo 2", surface: "Terra Battuta", badgeColor: "bg-amber-100 text-amber-900 border-amber-300" },
-      { name: "Campo 3 (Greenset)", label: "Campo 3", surface: "Greenset", badgeColor: "bg-emerald-100 text-emerald-900 border-emerald-300" },
-      { name: "Campo 4 (Greenset)", label: "Campo 4", surface: "Greenset", badgeColor: "bg-emerald-100 text-emerald-900 border-emerald-300" },
-      { name: "Campo 5 (Terra)", label: "Campo 5", surface: "Terra Battuta", badgeColor: "bg-amber-100 text-amber-900 border-amber-300" },
-      { name: "Campo 6 (Terra)", label: "Campo 6", surface: "Terra Battuta", badgeColor: "bg-amber-100 text-amber-900 border-amber-300" },
-      { name: "Campo 7 (Terra)", label: "Campo 7", surface: "Terra Battuta", badgeColor: "bg-amber-100 text-amber-900 border-amber-300" }
-    ];
+    const courtsList = this.getCourtsList();
 
     // Partite dell'utente attualmente collegato (Utente in Evidenza)
     const userMatches = this.user ? this.getUserMatches(this.user) : [];
@@ -5138,7 +5296,7 @@ class App {
     if (this.user) {
       if (userMatches.length > 0) {
         html += `
-          <div class="bg-gradient-to-br from-slate-950 via-blue-950 to-indigo-950 rounded-2xl p-5 sm:p-6 text-white shadow-xl border-2 border-yellow-400 space-y-4">
+          <div class="no-print bg-gradient-to-br from-slate-950 via-blue-950 to-indigo-950 rounded-2xl p-5 sm:p-6 text-white shadow-xl border-2 border-yellow-400 space-y-4">
             
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-blue-800/80">
               <div class="flex items-center gap-2.5">
@@ -5275,7 +5433,7 @@ class App {
         `;
       } else {
         html += `
-          <div class="bg-gradient-to-r from-blue-900 to-indigo-900 rounded-2xl p-4 sm:p-5 text-white shadow-md border border-blue-700 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div class="no-print bg-gradient-to-r from-blue-900 to-indigo-900 rounded-2xl p-4 sm:p-5 text-white shadow-md border border-blue-700 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div class="flex items-center gap-3">
               <div class="w-9 h-9 rounded-xl bg-yellow-400 text-blue-950 flex items-center justify-center font-black flex-shrink-0 shadow-sm">
                 <svg class="w-5 h-5 text-blue-950" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
@@ -5296,7 +5454,7 @@ class App {
       }
     } else {
       html += `
-        <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
+        <div class="no-print bg-blue-50 border border-blue-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
           <div class="flex items-center gap-3">
             <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center font-black flex-shrink-0 shadow-xs">
               <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"/></svg>
@@ -5318,7 +5476,7 @@ class App {
     // ========================================================
     if (this.isAdmin && !this.viewAsUser) {
       html += `
-        <div class="bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 rounded-2xl p-4 sm:p-5 text-white shadow-xl border-2 border-yellow-400 space-y-4">
+        <div class="no-print bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 rounded-2xl p-4 sm:p-5 text-white shadow-xl border-2 border-yellow-400 space-y-4">
           <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-blue-800">
             <div>
               <div class="flex items-center gap-2 mb-1 flex-wrap">
@@ -5435,7 +5593,7 @@ class App {
     // SEZIONE 2: PULSANTI GIORNO (SABATO, DOMENICA, LUNEDÌ)
     // ========================================================
     html += `
-      <div class="bg-white p-3 sm:p-4 rounded-2xl border border-gray-200 shadow-sm space-y-3">
+      <div class="no-print bg-white p-3 sm:p-4 rounded-2xl border border-gray-200 shadow-sm space-y-3">
         
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           
@@ -5511,23 +5669,22 @@ class App {
       const sourceMatches = selectedDayObj.matches;
 
       // Filtro partite per la giornata selezionata
-      const dayMatches = sourceMatches.filter(item => {
-        if (this.scheduleSearchQuery) {
-          const q = this.scheduleSearchQuery;
-          const p1 = this.tournamentManager.getPlayer(item.match.player1Id);
-          const p2 = this.tournamentManager.getPlayer(item.match.player2Id);
-          const p1Name = (p1 ? p1.name : (item.match.player1Id || '')).toLowerCase();
-          const p2Name = (p2 ? p2.name : (item.match.player2Id || '')).toLowerCase();
-          if (!p1Name.includes(q) && !p2Name.includes(q)) return false;
-        }
-
-        return true;
-      });
+      const dayMatches = this.getFilteredScheduleDayMatches(sourceMatches);
+      const longDayDate = this.formatLongDayDate(activeDayDate, dayLabel);
 
       html += `
+        <!-- Intestazione Stampa A4 Bacheca Circolo -->
+        <div class="print-header print-only">
+          <div style="font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #1e3a8a;">Torneo Momy 26/27 • Momy Sport Village</div>
+          <h2 style="font-size: 20px; font-weight: 900; margin: 4px 0 2px;">Programma Campi — ${longDayDate}</h2>
+          <div style="font-size: 12px; color: #334155; font-weight: 600;">
+            ${this.scheduleCategoryFilter && this.scheduleCategoryFilter !== 'all' ? `Categoria: ${this.scheduleCategoryFilter} • ` : ''}${dayMatches.length} ${dayMatches.length === 1 ? 'partita in programma' : 'partite in programma'}
+          </div>
+        </div>
+
         <!-- Intestazione Giornata Selezionata -->
         <div class="flex items-center justify-between pb-1 flex-wrap gap-2">
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
             <h3 class="text-lg sm:text-xl font-black text-gray-900 tracking-tight">
               Programma Campi • <span class="text-blue-900 uppercase">${dayLabel}</span> ${activeDayDate ? `<span class="text-gray-500 font-semibold text-sm">(${this.formatDayDate(activeDayDate)})</span>` : ''}
             </h3>
@@ -5536,22 +5693,38 @@ class App {
             </span>
           </div>
 
-          ${this.isAdmin && !this.viewAsUser ? `
-            <button onclick="app.openCreateMatchModal(null, null, '${activeDayDate}')" class="text-xs bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black px-3 py-1.5 rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5">
-              <span>+ Inserisci Partita in ${dayLabel}</span>
-            </button>
-          ` : ''}
+          <div class="no-print flex flex-wrap items-center gap-2">
+            ${dayMatches.length > 0 ? `
+              <button type="button" onclick="app.copyScheduleForWhatsApp()" title="Copia il programma del giorno formattato per WhatsApp" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold px-3 py-1.5 rounded-xl border border-emerald-300 shadow-2xs transition cursor-pointer flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                <span>Copia WhatsApp</span>
+              </button>
+              <button type="button" onclick="app.shareScheduleOnWhatsApp()" title="Apri WhatsApp con il programma del giorno" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-1.5 rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/></svg>
+                <span>Invia su WhatsApp</span>
+              </button>
+              <button type="button" onclick="app.printScheduleDay()" title="Stampa il programma campi su foglio A4 per la bacheca del circolo" class="text-xs bg-slate-800 hover:bg-slate-900 text-white font-bold px-3 py-1.5 rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-yellow-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+                <span>Stampa Bacheca</span>
+              </button>
+            ` : ''}
+            ${this.isAdmin && !this.viewAsUser ? `
+              <button onclick="app.openCreateMatchModal(null, null, '${activeDayDate}')" class="text-xs bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black px-3 py-1.5 rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5">
+                <span>+ Inserisci Partita in ${dayLabel}</span>
+              </button>
+            ` : ''}
+          </div>
         </div>
 
         <!-- GRIGLIA DEGLI 8 CAMPI (CAMPI 0-7) -->
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        <div class="schedule-courts-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           ${courtsList.map(court => {
             const courtId = (court.name || "").toLowerCase().replace(/[^a-z0-9]/g, '-');
             const courtMatches = dayMatches.filter(item => this.isMatchOnCourt(item.match, court))
               .sort((a, b) => new Date(a.match.dateTime) - new Date(b.match.dateTime));
 
             return `
-              <div id="court-card-${courtId}" class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden flex flex-col justify-between transition-all hover:shadow-md">
+              <div id="court-card-${courtId}" class="schedule-court-card ${courtMatches.length === 0 ? 'schedule-empty-court' : ''} bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden flex flex-col justify-between transition-all hover:shadow-md">
                 
                 <!-- Intestazione Campo -->
                 <div class="p-3.5 bg-gradient-to-r from-slate-900 to-blue-950 text-white flex items-center justify-between border-b border-slate-800">
@@ -5595,7 +5768,7 @@ class App {
                         const isCompleted = m.status === 'completato';
 
                         return `
-                          <div class="rounded-xl p-3 border transition-all ${isUserMatch ? 'bg-gradient-to-br from-amber-50 to-blue-50/60 border-2 border-yellow-400 shadow-md ring-1 ring-yellow-400/40' : 'bg-slate-50 border-gray-200 hover:border-blue-300'} space-y-2">
+                          <div class="schedule-match-card rounded-xl p-3 border transition-all ${isUserMatch ? 'bg-gradient-to-br from-amber-50 to-blue-50/60 border-2 border-yellow-400 shadow-md ring-1 ring-yellow-400/40' : 'bg-slate-50 border-gray-200 hover:border-blue-300'} space-y-2">
                             
                             <div class="flex items-center justify-between text-[11px] flex-wrap gap-1">
                               <div class="flex items-center gap-1.5">
@@ -5603,7 +5776,7 @@ class App {
                                   ore ${timeStr}
                                 </span>
                                 ${isUserMatch ? `
-                                  <span class="bg-yellow-400 text-blue-950 font-black text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wider shadow-xs animate-pulse">
+                                  <span class="no-print bg-yellow-400 text-blue-950 font-black text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wider shadow-xs animate-pulse">
                                     Tuo Match
                                   </span>
                                 ` : ''}
@@ -5632,7 +5805,7 @@ class App {
                                 <div class="flex items-center gap-1.5 truncate max-w-[80%]">
                                   <span class="font-bold text-gray-900 truncate">${p1 ? p1.name : (m.player1Id || 'In attesa')}</span>
                                   ${p1 && p1.ranking ? `<span class="text-[9px] font-mono bg-gray-100 text-gray-600 px-1 rounded">${p1.ranking}</span>` : ''}
-                                  ${this.user && this.isMatchForUser({ player1Id: m.player1Id }, this.user) ? `<span class="text-[9px] bg-yellow-400 text-blue-950 font-black px-1.5 py-0.2 rounded">TU</span>` : ''}
+                                  ${this.user && this.isMatchForUser({ player1Id: m.player1Id }, this.user) ? `<span class="no-print text-[9px] bg-yellow-400 text-blue-950 font-black px-1.5 py-0.2 rounded">TU</span>` : ''}
                                 </div>
                                 ${m.games1 !== null && m.games1 !== undefined ? `
                                   <span class="font-black text-xs text-blue-950 font-mono bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">${m.games1}</span>
@@ -5646,7 +5819,7 @@ class App {
                                 <div class="flex items-center gap-1.5 truncate max-w-[80%]">
                                   <span class="font-bold text-gray-900 truncate">${p2 ? p2.name : (m.player2Id || 'In attesa')}</span>
                                   ${p2 && p2.ranking ? `<span class="text-[9px] font-mono bg-gray-100 text-gray-600 px-1 rounded">${p2.ranking}</span>` : ''}
-                                  ${this.user && this.isMatchForUser({ player2Id: m.player2Id }, this.user) ? `<span class="text-[9px] bg-yellow-400 text-blue-950 font-black px-1.5 py-0.2 rounded">TU</span>` : ''}
+                                  ${this.user && this.isMatchForUser({ player2Id: m.player2Id }, this.user) ? `<span class="no-print text-[9px] bg-yellow-400 text-blue-950 font-black px-1.5 py-0.2 rounded">TU</span>` : ''}
                                 </div>
                                 ${m.games2 !== null && m.games2 !== undefined ? `
                                   <span class="font-black text-xs text-blue-950 font-mono bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">${m.games2}</span>
@@ -5669,7 +5842,7 @@ class App {
 
                             <!-- Azioni Admin -->
                             ${this.isAdmin && !this.viewAsUser ? `
-                              <div class="flex items-center justify-between gap-1.5 pt-2 border-t border-gray-200 text-xs">
+                              <div class="no-print flex items-center justify-between gap-1.5 pt-2 border-t border-gray-200 text-xs">
                                 <button onclick="app.openScoreModalForMatch('${item.type}', '${item.groupKey !== undefined ? item.groupKey : item.roundIndex}', '${m.id}', '${item.category}')" class="flex-1 ${isCompleted ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300 font-bold' : 'bg-emerald-600 hover:bg-emerald-700 text-white font-black shadow-xs'} text-xs py-1.5 px-2.5 rounded-xl border transition cursor-pointer flex items-center justify-center gap-1.5">
                                   <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                                   <span>${isCompleted ? `Modifica (${m.scores})` : 'Inserisci Risultato'}</span>

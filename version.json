@@ -1,6 +1,6 @@
 {
-  "version": "1.4.8",
-  "buildTime": 1796725200000,
-  "releasedAt": "2026-12-08T11:20:00+01:00",
-  "notes": "Calendario e Gironi: aggiunta opzione Cambia partecipanti per modificare i giocatori anche su partite già assegnate"
+  "version": "1.4.9",
+  "buildTime": 1796726800000,
+  "releasedAt": "2026-12-08T11:46:40+01:00",
+  "notes": "Calendario: aggiunta condivisione WhatsApp (Copia / Invia) e stampa A4 del programma campi per la bacheca del circolo"
 }
