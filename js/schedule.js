@@ -63,7 +63,7 @@
     setScheduleDay(day) {
       // Preserva la posizione di scroll attuale per non riportare la pagina in alto su smartphone
       const scrollY = window.scrollY || window.pageYOffset || (document.documentElement ? document.documentElement.scrollTop : 0) || 0;
-      this.scheduleSelectedDay = day; // "sabato", "domenica", "lunedi", "martedi", "unscheduled", "history"
+      this.scheduleSelectedDay = day; // "sabato", "domenica", "extra:YYYY-MM-DD", "unscheduled", "history"
       this.renderScheduleView();
       window.scrollTo({ top: scrollY, behavior: "instant" });
       requestAnimationFrame(() => {
@@ -112,8 +112,122 @@
       return this.formatIsoDateLocal(dt);
     }
 
-    setWeekendDates(satDate, sunDate, monDate = undefined, tueDate = undefined) {
+    parseIsoDateLocal(dateStr) {
+      if (!dateStr || typeof dateStr !== "string" || dateStr.length < 10) return null;
+      const iso = dateStr.substring(0, 10);
+      const parts = iso.split('-');
+      if (parts.length !== 3) return null;
+      const y = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10) - 1;
+      const d = parseInt(parts[2], 10);
+      const dt = new Date(y, m, d, 12, 0, 0);
+      if (isNaN(dt.getTime()) || this.formatIsoDateLocal(dt) !== iso) return null;
+      return dt;
+    }
+
+    diffDaysIso(dateStrA, dateStrB) {
+      const a = this.parseIsoDateLocal(dateStrA);
+      const b = this.parseIsoDateLocal(dateStrB);
+      if (!a || !b) return null;
+      return Math.round((b.getTime() - a.getTime()) / 86400000);
+    }
+
+    getWeekdayTitleLabel(dateStr) {
+      const dt = this.parseIsoDateLocal(dateStr);
+      if (!dt) return "Extra";
+      const days = ["Domenica", "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato"];
+      return days[dt.getDay()] || "Extra";
+    }
+
+    getExtraDayKey(dateStr) {
+      if (!dateStr) return null;
+      return `extra:${dateStr.substring(0, 10)}`;
+    }
+
+    parseExtraDayKey(dayKey, extraDates = []) {
+      if (!dayKey || typeof dayKey !== "string") return null;
+      if (dayKey.startsWith("extra:")) {
+        return dayKey.substring(6, 16);
+      }
+      if (dayKey === "lunedi") {
+        return (extraDates || []).find(d => {
+          const dt = this.parseIsoDateLocal(d);
+          return dt && dt.getDay() === 1;
+        }) || null;
+      }
+      if (dayKey === "martedi") {
+        return (extraDates || []).find(d => {
+          const dt = this.parseIsoDateLocal(d);
+          return dt && dt.getDay() === 2;
+        }) || null;
+      }
+      return null;
+    }
+
+    getDateForDayKey(dayKey, weekendDates) {
+      const { satDate, sunDate, extraDates } = weekendDates || {};
+      if (dayKey === "sabato") return satDate || null;
+      if (dayKey === "domenica") return sunDate || null;
+      return this.parseExtraDayKey(dayKey, extraDates || []);
+    }
+
+    normalizeExtraDatesList(rawList, satDate = null, sunDate = null, disabledList = []) {
+      const disabledSet = new Set((disabledList || []).filter(Boolean));
+      const validSet = new Set();
+      (rawList || []).forEach(raw => {
+        const dt = this.parseIsoDateLocal(raw);
+        if (!dt) return;
+        const iso = this.formatIsoDateLocal(dt);
+        if (iso === satDate || iso === sunDate || disabledSet.has(iso)) return;
+        validSet.add(iso);
+      });
+      return Array.from(validSet).sort();
+    }
+
+    getStoredExtraDates(satDate = null, sunDate = null) {
+      const t = this.state.tournament || {};
+      const disabled = Array.isArray(t.disabledExtraDates) ? [...t.disabledExtraDates] : [];
+      if (t.mondayDisabled && sunDate) disabled.push(this.addDaysToIsoDate(sunDate, 1));
+      if (t.tuesdayDisabled && sunDate) disabled.push(this.addDaysToIsoDate(sunDate, 2));
+      const raw = [
+        ...(Array.isArray(t.extraDates) ? t.extraDates : []),
+        ...(t.mondayDate ? [t.mondayDate] : []),
+        ...(t.tuesdayDate ? [t.tuesdayDate] : [])
+      ];
+      return {
+        extraDates: this.normalizeExtraDatesList(raw, satDate, sunDate, disabled),
+        disabledExtraDates: Array.from(new Set(disabled.filter(d => this.parseIsoDateLocal(d))))
+      };
+    }
+
+    persistTournamentDates(message = "Date del fine settimana aggiornate!", type = "success") {
       const scrollY = window.scrollY || window.pageYOffset || (document.documentElement ? document.documentElement.scrollTop : 0) || 0;
+      this.saveState(["tournament"]);
+      if (typeof window !== 'undefined' && window.getSelection) {
+        try {
+          window.getSelection().removeAllRanges();
+        } catch (e) {}
+      }
+      if (typeof document !== 'undefined' && document.activeElement && typeof document.activeElement.blur === 'function') {
+        try {
+          document.activeElement.blur();
+        } catch (e) {}
+      }
+      this.renderScheduleView();
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        window.scrollTo({ top: scrollY, behavior: "instant" });
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => {
+            window.scrollTo({ top: scrollY, behavior: "instant" });
+          });
+        }
+      }
+      if (message) {
+        this.showToast(message, type);
+      }
+    }
+
+    setWeekendDates(satDate, sunDate, monDate = undefined, tueDate = undefined) {
       if (!this.state.tournament) this.state.tournament = {};
       if (satDate) {
         this.state.tournament.saturdayDate = satDate;
@@ -125,61 +239,153 @@
       if (sunDate) {
         this.state.tournament.sundayDate = sunDate;
       }
-      if ((satDate || sunDate) && monDate === undefined) {
-        const expectedMon = this.state.tournament.sundayDate ? this.addDaysToIsoDate(this.state.tournament.sundayDate, 1) : "";
-        if (this.state.tournament.mondayDate && this.state.tournament.mondayDate !== expectedMon) {
-          delete this.state.tournament.mondayDate;
-        }
+
+      const activeSat = this.state.tournament.saturdayDate || null;
+      const activeSun = this.state.tournament.sundayDate || null;
+      const { extraDates: existingExtra } = this.getStoredExtraDates(activeSat, activeSun);
+      let nextExtra = [...existingExtra];
+
+      if (satDate || sunDate) {
+        // Quando cambia il weekend, conserva eventuali giorni extra ancora adiacenti al nuovo weekend
+        nextExtra = nextExtra.filter(d => {
+          const diffSat = activeSat ? this.diffDaysIso(activeSat, d) : null;
+          const diffSun = activeSun ? this.diffDaysIso(activeSun, d) : null;
+          return (diffSat !== null && diffSat >= -2 && diffSat <= 6) || (diffSun !== null && diffSun >= -3 && diffSun <= 5);
+        });
+        delete this.state.tournament.disabledExtraDates;
         delete this.state.tournament.mondayDisabled;
-      }
-      if ((satDate || sunDate) && tueDate === undefined) {
-        const expectedTue = this.state.tournament.sundayDate ? this.addDaysToIsoDate(this.state.tournament.sundayDate, 2) : "";
-        if (this.state.tournament.tuesdayDate && this.state.tournament.tuesdayDate !== expectedTue) {
-          delete this.state.tournament.tuesdayDate;
-        }
         delete this.state.tournament.tuesdayDisabled;
+        delete this.state.tournament.mondayDate;
+        delete this.state.tournament.tuesdayDate;
       }
+
+      // Compatibilità con chiamate legacy monDate / tueDate
       if (monDate !== undefined) {
         if (monDate) {
-          this.state.tournament.mondayDate = monDate;
-          delete this.state.tournament.mondayDisabled;
+          nextExtra.push(monDate);
         } else {
-          delete this.state.tournament.mondayDate;
-          this.state.tournament.mondayDisabled = true;
-          if (this.scheduleSelectedDay === "lunedi") {
+          const targetMon = activeSun ? this.addDaysToIsoDate(activeSun, 1) : null;
+          if (targetMon) nextExtra = nextExtra.filter(d => d !== targetMon);
+          if (this.scheduleSelectedDay === "lunedi" || this.scheduleSelectedDay === this.getExtraDayKey(targetMon)) {
             this.scheduleSelectedDay = "sabato";
           }
         }
+        delete this.state.tournament.mondayDate;
+        delete this.state.tournament.mondayDisabled;
       }
       if (tueDate !== undefined) {
         if (tueDate) {
-          this.state.tournament.tuesdayDate = tueDate;
-          delete this.state.tournament.tuesdayDisabled;
+          nextExtra.push(tueDate);
         } else {
-          delete this.state.tournament.tuesdayDate;
-          this.state.tournament.tuesdayDisabled = true;
-          if (this.scheduleSelectedDay === "martedi") {
+          const targetTue = activeSun ? this.addDaysToIsoDate(activeSun, 2) : null;
+          if (targetTue) nextExtra = nextExtra.filter(d => d !== targetTue);
+          if (this.scheduleSelectedDay === "martedi" || this.scheduleSelectedDay === this.getExtraDayKey(targetTue)) {
             this.scheduleSelectedDay = "sabato";
           }
         }
+        delete this.state.tournament.tuesdayDate;
+        delete this.state.tournament.tuesdayDisabled;
       }
-      this.saveState(["tournament"]);
-      if (typeof window !== 'undefined' && window.getSelection) {
-        try {
-          window.getSelection().removeAllRanges();
-        } catch (e) {}
+
+      const normalizedExtra = this.normalizeExtraDatesList(nextExtra, activeSat, activeSun, this.state.tournament.disabledExtraDates);
+      if (normalizedExtra.length > 0) {
+        this.state.tournament.extraDates = normalizedExtra;
+      } else {
+        delete this.state.tournament.extraDates;
       }
-      if (document.activeElement && typeof document.activeElement.blur === 'function') {
-        try {
-          document.activeElement.blur();
-        } catch (e) {}
+
+      this.persistTournamentDates("Date del fine settimana aggiornate!");
+    }
+
+    addExtraWeekendDate(dateStr) {
+      if (!this.isAdmin) return;
+      const dt = this.parseIsoDateLocal(dateStr);
+      if (!dt) return;
+      const iso = this.formatIsoDateLocal(dt);
+      const { satDate, sunDate } = this.getTournamentWeekendDates(this.getAllMatches());
+      if (iso === satDate || iso === sunDate) {
+        this.showToast("Questa data è già impostata come Sabato o Domenica del weekend.", "info");
+        return;
       }
-      this.renderScheduleView();
-      window.scrollTo({ top: scrollY, behavior: "instant" });
-      requestAnimationFrame(() => {
-        window.scrollTo({ top: scrollY, behavior: "instant" });
-      });
-      this.showToast("Date del fine settimana aggiornate!", "success");
+
+      if (!this.state.tournament) this.state.tournament = {};
+      const { extraDates: existingExtra, disabledExtraDates } = this.getStoredExtraDates(satDate, sunDate);
+      const nextDisabled = disabledExtraDates.filter(d => d !== iso);
+      const normalized = this.normalizeExtraDatesList([...existingExtra, iso], satDate, sunDate, nextDisabled);
+
+      if (normalized.length > 0) this.state.tournament.extraDates = normalized;
+      else delete this.state.tournament.extraDates;
+      if (nextDisabled.length > 0) this.state.tournament.disabledExtraDates = nextDisabled;
+      else delete this.state.tournament.disabledExtraDates;
+
+      delete this.state.tournament.mondayDate;
+      delete this.state.tournament.tuesdayDate;
+      delete this.state.tournament.mondayDisabled;
+      delete this.state.tournament.tuesdayDisabled;
+
+      this.scheduleSelectedDay = this.getExtraDayKey(iso);
+      this.persistTournamentDates(`Giorno extra aggiunto: ${this.getWeekdayTitleLabel(iso)} ${this.formatDate(iso)}!`);
+    }
+
+    updateExtraWeekendDate(oldDate, newDate) {
+      if (!this.isAdmin) return;
+      const dt = this.parseIsoDateLocal(newDate);
+      if (!dt) return;
+      const nextIso = this.formatIsoDateLocal(dt);
+      const { satDate, sunDate } = this.getTournamentWeekendDates(this.getAllMatches());
+      if (nextIso === satDate || nextIso === sunDate) {
+        this.showToast("Questa data coincide già con Sabato o Domenica del weekend.", "info");
+        this.renderScheduleView();
+        return;
+      }
+
+      if (!this.state.tournament) this.state.tournament = {};
+      const { extraDates: existingExtra, disabledExtraDates } = this.getStoredExtraDates(satDate, sunDate);
+      const filtered = existingExtra.filter(d => d !== oldDate);
+      const nextDisabled = disabledExtraDates.filter(d => d !== nextIso);
+      if (oldDate && oldDate !== nextIso && !nextDisabled.includes(oldDate)) {
+        nextDisabled.push(oldDate);
+      }
+
+      const normalized = this.normalizeExtraDatesList([...filtered, nextIso], satDate, sunDate, nextDisabled);
+      if (normalized.length > 0) this.state.tournament.extraDates = normalized;
+      else delete this.state.tournament.extraDates;
+      if (nextDisabled.length > 0) this.state.tournament.disabledExtraDates = nextDisabled;
+      else delete this.state.tournament.disabledExtraDates;
+
+      delete this.state.tournament.mondayDate;
+      delete this.state.tournament.tuesdayDate;
+      delete this.state.tournament.mondayDisabled;
+      delete this.state.tournament.tuesdayDisabled;
+
+      if (this.scheduleSelectedDay === this.getExtraDayKey(oldDate)) {
+        this.scheduleSelectedDay = this.getExtraDayKey(nextIso);
+      }
+      this.persistTournamentDates("Giorno extra aggiornato!");
+    }
+
+    removeExtraWeekendDate(dateStr) {
+      if (!this.isAdmin) return;
+      const { satDate, sunDate } = this.getTournamentWeekendDates(this.getAllMatches());
+      if (!this.state.tournament) this.state.tournament = {};
+      const { extraDates: existingExtra, disabledExtraDates } = this.getStoredExtraDates(satDate, sunDate);
+      const nextDisabled = Array.from(new Set([...disabledExtraDates, dateStr].filter(Boolean)));
+      const normalized = this.normalizeExtraDatesList(existingExtra.filter(d => d !== dateStr), satDate, sunDate, nextDisabled);
+
+      if (normalized.length > 0) this.state.tournament.extraDates = normalized;
+      else delete this.state.tournament.extraDates;
+      if (nextDisabled.length > 0) this.state.tournament.disabledExtraDates = nextDisabled;
+      else delete this.state.tournament.disabledExtraDates;
+
+      delete this.state.tournament.mondayDate;
+      delete this.state.tournament.tuesdayDate;
+      delete this.state.tournament.mondayDisabled;
+      delete this.state.tournament.tuesdayDisabled;
+
+      if (this.scheduleSelectedDay === this.getExtraDayKey(dateStr) || this.scheduleSelectedDay === "lunedi" || this.scheduleSelectedDay === "martedi") {
+        this.scheduleSelectedDay = "sabato";
+      }
+      this.persistTournamentDates(`Giorno extra (${this.getWeekdayTitleLabel(dateStr)}) rimosso.`, "info");
     }
 
     setWeekendToNext() {
@@ -193,7 +399,7 @@
 
       const satStr = this.formatIsoDateLocal(nextSat);
       const sunStr = this.formatIsoDateLocal(nextSun);
-      this.setWeekendDates(satStr, sunStr, undefined, undefined);
+      this.setWeekendDates(satStr, sunStr);
     }
 
     openDatePicker(inputId, evt) {
@@ -261,8 +467,6 @@
     getTournamentWeekendDates(allMatches) {
       let satDate = this.state.tournament?.saturdayDate || null;
       let sunDate = this.state.tournament?.sundayDate || null;
-      let monDate = this.state.tournament?.mondayDate || null;
-      let tueDate = this.state.tournament?.tuesdayDate || null;
 
       if (!satDate || !sunDate) {
         (allMatches || []).forEach(item => {
@@ -308,31 +512,27 @@
         if (!sunDate) sunDate = defSun;
       }
 
-      // Lunedì esteso del weekend (es. Lunedì 7 Dicembre 2026 o altro lunedì esplicitamente configurato / con partite assegnate)
-      if (!monDate && !this.state.tournament?.mondayDisabled && sunDate) {
-        const dayAfterSun = this.addDaysToIsoDate(sunDate, 1);
-        const hasMondayMatches = (allMatches || []).some(item => {
-          const dt = item.match && item.match.dateTime;
-          return dt && dt.substring(0, 10) === dayAfterSun;
-        });
-        if (dayAfterSun === "2026-12-07" || hasMondayMatches) {
-          monDate = dayAfterSun;
-        }
-      }
+      const { extraDates: storedExtra, disabledExtraDates } = this.getStoredExtraDates(satDate, sunDate);
+      const disabledSet = new Set(disabledExtraDates);
+      const detectedExtra = [];
 
-      // Martedì esteso del weekend (es. Martedì 8 Dicembre 2026 o altro martedì esplicitamente configurato / con partite assegnate)
-      if (!tueDate && !this.state.tournament?.tuesdayDisabled && sunDate) {
-        const twoDaysAfterSun = this.addDaysToIsoDate(sunDate, 2);
-        const hasTuesdayMatches = (allMatches || []).some(item => {
-          const dt = item.match && item.match.dateTime;
-          return dt && dt.substring(0, 10) === twoDaysAfterSun;
-        });
-        if (twoDaysAfterSun === "2026-12-08" || hasTuesdayMatches) {
-          tueDate = twoDaysAfterSun;
+      // Rileva automaticamente giornate adiacenti al weekend (es. venerdì prima o lunedì/martedì dopo) se hanno partite assegnate e non sono state rimosse dall'Admin
+      (allMatches || []).forEach(item => {
+        const dt = item.match && item.match.dateTime;
+        if (!dt || dt.length < 10) return;
+        const dStr = dt.substring(0, 10);
+        if (dStr === satDate || dStr === sunDate || disabledSet.has(dStr)) return;
+        const diffFromSat = satDate ? this.diffDaysIso(satDate, dStr) : null;
+        const diffFromSun = sunDate ? this.diffDaysIso(sunDate, dStr) : null;
+        const inWeekendExtension = (diffFromSat !== null && diffFromSat >= -2 && diffFromSat <= -1)
+          || (diffFromSun !== null && diffFromSun >= 1 && diffFromSun <= 4);
+        if (inWeekendExtension) {
+          detectedExtra.push(dStr);
         }
-      }
+      });
 
-      return { satDate, sunDate, monDate, tueDate };
+      const extraDates = this.normalizeExtraDatesList([...storedExtra, ...detectedExtra], satDate, sunDate, disabledExtraDates);
+      return { satDate, sunDate, extraDates };
     }
 
     formatDayDate(dateStr) {
@@ -346,7 +546,7 @@
       }
     }
 
-    isMatchOnDay(m, targetDay, satDate, sunDate, monDate = null, tueDate = null) {
+    isMatchOnDay(m, targetDay, satDate, sunDate, extraDates = []) {
       if (!m || !m.dateTime) return false;
       const dStr = m.dateTime.substring(0, 10);
       const d = new Date(m.dateTime.length === 10 ? m.dateTime + 'T12:00:00' : m.dateTime);
@@ -361,13 +561,9 @@
         if (sunDate) return dStr === sunDate;
         return dayOfWeek === 0;
       }
-      if (targetDay === "lunedi") {
-        if (monDate) return dStr === monDate;
-        return false;
-      }
-      if (targetDay === "martedi") {
-        if (tueDate) return dStr === tueDate;
-        return false;
+      const extraTargetDate = this.parseExtraDayKey(targetDay, extraDates);
+      if (extraTargetDate) {
+        return dStr === extraTargetDate;
       }
       return false;
     }
@@ -425,75 +621,64 @@
       return allMatches.filter(item => this.isMatchForUser(item.match, user));
     }
 
+    formatWeekendRangeLabel(startDateObj, endDateObj) {
+      if (!startDateObj || !endDateObj) return "";
+      const months = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
+      const startDay = startDateObj.getDate();
+      const endDay = endDateObj.getDate();
+      const startMonth = months[startDateObj.getMonth()];
+      const endMonth = months[endDateObj.getMonth()];
+      const curYear = new Date().getFullYear();
+
+      if (startDateObj.getFullYear() !== endDateObj.getFullYear()) {
+        return `Weekend ${startDay} ${startMonth} ${startDateObj.getFullYear()} - ${endDay} ${endMonth} ${endDateObj.getFullYear()}`;
+      }
+      const yearSuffix = startDateObj.getFullYear() !== curYear ? ' ' + startDateObj.getFullYear() : '';
+      if (startDateObj.getMonth() === endDateObj.getMonth()) {
+        return `Weekend ${startDay} - ${endDay} ${startMonth}${yearSuffix}`;
+      }
+      return `Weekend ${startDay} ${startMonth} - ${endDay} ${endMonth}${yearSuffix}`;
+    }
+
     getWeekendRangeForDate(dStr) {
-      if (!dStr || dStr.length < 10) return null;
-      const parts = dStr.substring(0, 10).split('-');
-      if (parts.length !== 3) return null;
-      const y = parseInt(parts[0], 10);
-      const m = parseInt(parts[1], 10) - 1;
-      const d = parseInt(parts[2], 10);
-      const dateObj = new Date(y, m, d, 12, 0, 0);
-      if (isNaN(dateObj.getTime())) return null;
+      const dateObj = this.parseIsoDateLocal(dStr);
+      if (!dateObj) return null;
 
       const dayOfWeek = dateObj.getDay(); // 0 Sun, 1 Mon, ..., 6 Sat
-      let sat = new Date(dateObj);
-      let sun = new Date(dateObj);
+      const sat = new Date(dateObj);
+      const sun = new Date(dateObj);
 
-      if (dStr.substring(0, 10) === "2026-12-08") {
-        sat = new Date(2026, 11, 5, 12, 0, 0);
-        sun = new Date(2026, 11, 8, 12, 0, 0);
-      } else if (dStr.substring(0, 10) === "2026-12-07") {
-        sat = new Date(2026, 11, 5, 12, 0, 0);
-        sun = new Date(2026, 11, 7, 12, 0, 0);
-      } else if (dayOfWeek === 6) {
+      if (dayOfWeek === 6) {
         // Sabato
         sun.setDate(dateObj.getDate() + 1);
       } else if (dayOfWeek === 0) {
         // Domenica
         sat.setDate(dateObj.getDate() - 1);
+      } else if (dayOfWeek === 1 || dayOfWeek === 2) {
+        // Lunedì-Martedì: estensione naturale del weekend appena trascorso (Sab/Dom)
+        const offsetBack = dayOfWeek === 1 ? 2 : 3;
+        sat.setDate(dateObj.getDate() - offsetBack);
       } else {
-        // Lunedì-Venerdì: associa al weekend di quella settimana (Sabato/Domenica)
+        // Mercoledì-Venerdì: associa al weekend della settimana corrente (Sabato/Domenica)
         sat.setDate(dateObj.getDate() + (6 - dayOfWeek));
         sun.setDate(dateObj.getDate() + (7 - dayOfWeek));
       }
 
-      const formatIso = (dt) => {
-        const yr = dt.getFullYear();
-        const mo = String(dt.getMonth() + 1).padStart(2, '0');
-        const da = String(dt.getDate()).padStart(2, '0');
-        return `${yr}-${mo}-${da}`;
-      };
-
-      const satIso = formatIso(sat);
-      const sunIso = formatIso(sun);
+      const satIso = this.formatIsoDateLocal(sat);
+      const sunIso = this.formatIsoDateLocal(sun);
       const key = satIso;
-
-      const months = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
-      const satDay = sat.getDate();
-      const sunDay = sun.getDate();
-      const satMonth = months[sat.getMonth()];
-      const sunMonth = months[sun.getMonth()];
-      const curYear = new Date().getFullYear();
-
-      let label;
-      if (sat.getFullYear() !== sun.getFullYear()) {
-        label = `Weekend ${satDay} ${satMonth} ${sat.getFullYear()} - ${sunDay} ${sunMonth} ${sun.getFullYear()}`;
-      } else if (sat.getMonth() === sun.getMonth()) {
-        label = `Weekend ${satDay} - ${sunDay} ${satMonth}${sat.getFullYear() !== curYear ? ' ' + sat.getFullYear() : ''}`;
-      } else {
-        label = `Weekend ${satDay} ${satMonth} - ${sunDay} ${sunMonth}${sat.getFullYear() !== curYear ? ' ' + sat.getFullYear() : ''}`;
-      }
+      const label = this.formatWeekendRangeLabel(sat, sun);
 
       return { key, satIso, sunIso, label };
     }
 
-    getHistoricalWeekends(matches, currentSatDate, currentSunDate, currentMonDate = null, currentTueDate = null) {
+    getHistoricalWeekends(matches, currentSatDate, currentSunDate, currentExtraDates = []) {
+      const extraKeys = (currentExtraDates || []).map(d => this.getExtraDayKey(d));
       const pastMatches = (matches || []).filter(x => {
         if (!x.match || !x.match.dateTime) return false;
-        if (this.isMatchOnDay(x.match, "sabato", currentSatDate, currentSunDate, currentMonDate, currentTueDate)) return false;
-        if (this.isMatchOnDay(x.match, "domenica", currentSatDate, currentSunDate, currentMonDate, currentTueDate)) return false;
-        if (currentMonDate && this.isMatchOnDay(x.match, "lunedi", currentSatDate, currentSunDate, currentMonDate, currentTueDate)) return false;
-        if (currentTueDate && this.isMatchOnDay(x.match, "martedi", currentSatDate, currentSunDate, currentMonDate, currentTueDate)) return false;
+        if (this.isMatchOnDay(x.match, "sabato", currentSatDate, currentSunDate, currentExtraDates)) return false;
+        if (this.isMatchOnDay(x.match, "domenica", currentSatDate, currentSunDate, currentExtraDates)) return false;
+        if (extraKeys.some(k => this.isMatchOnDay(x.match, k, currentSatDate, currentSunDate, currentExtraDates))) return false;
         return true;
       });
 
@@ -513,9 +698,17 @@
             label,
             matches: []
           });
-        } else if (key === "2026-12-05" && (dtStr === "2026-12-07" || dtStr === "2026-12-08") && sunIso > weekendMap.get(key).sunIso) {
-          weekendMap.get(key).sunIso = sunIso;
-          weekendMap.get(key).label = label;
+        } else {
+          const entry = weekendMap.get(key);
+          const curEnd = dtStr > entry.sunIso ? dtStr : (sunIso > entry.sunIso ? sunIso : entry.sunIso);
+          if (curEnd > entry.sunIso) {
+            entry.sunIso = curEnd;
+            const satObj = this.parseIsoDateLocal(entry.satIso);
+            const endObj = this.parseIsoDateLocal(entry.sunIso);
+            if (satObj && endObj) {
+              entry.label = this.formatWeekendRangeLabel(satObj, endObj);
+            }
+          }
         }
         weekendMap.get(key).matches.push(item);
       });
@@ -531,8 +724,16 @@
     }
 
     scrollToCourt(courtName, day) {
-      if (day && (day === "sabato" || day === "domenica" || day === "lunedi" || day === "martedi" || day === "other" || day === "history")) {
-        this.scheduleSelectedDay = day === "other" ? "history" : day;
+      if (day && (day === "sabato" || day === "domenica" || day === "other" || day === "history" || day.startsWith("extra:") || day === "lunedi" || day === "martedi")) {
+        if (day === "other") {
+          this.scheduleSelectedDay = "history";
+        } else if (day === "lunedi" || day === "martedi") {
+          const { extraDates } = this.getTournamentWeekendDates(this.getAllMatches());
+          const matchedExtra = this.parseExtraDayKey(day, extraDates);
+          this.scheduleSelectedDay = matchedExtra ? this.getExtraDayKey(matchedExtra) : "sabato";
+        } else {
+          this.scheduleSelectedDay = day;
+        }
         this.renderScheduleView();
       }
       setTimeout(() => {
@@ -627,18 +828,23 @@
         ? allMatches
         : allMatches.filter(x => x.category === categoryFilter);
 
-      const { satDate, sunDate, monDate, tueDate } = this.getTournamentWeekendDates(allMatches);
-      const dayMeta = {
-        sabato: { label: "Sabato", date: satDate },
-        domenica: { label: "Domenica", date: sunDate },
-        lunedi: monDate ? { label: "Lunedì", date: monDate } : null,
-        martedi: tueDate ? { label: "Martedì", date: tueDate } : null
-      }[this.scheduleSelectedDay];
+      const { satDate, sunDate, extraDates } = this.getTournamentWeekendDates(allMatches);
+      let dayMeta = null;
+      if (this.scheduleSelectedDay === "sabato") {
+        dayMeta = { label: "Sabato", date: satDate };
+      } else if (this.scheduleSelectedDay === "domenica") {
+        dayMeta = { label: "Domenica", date: sunDate };
+      } else {
+        const extraDate = this.parseExtraDayKey(this.scheduleSelectedDay, extraDates);
+        if (extraDate && extraDates.includes(extraDate)) {
+          dayMeta = { label: this.getWeekdayTitleLabel(extraDate), date: extraDate };
+        }
+      }
 
       if (!dayMeta) return null;
 
       const rawDayMatches = matchesForCategory.filter(x =>
-        this.isMatchOnDay(x.match, this.scheduleSelectedDay, satDate, sunDate, monDate, tueDate)
+        this.isMatchOnDay(x.match, this.scheduleSelectedDay, satDate, sunDate, extraDates)
       );
       const dayMatches = this.getFilteredScheduleDayMatches(rawDayMatches);
       const courtsList = this.getCourtsList();
@@ -768,13 +974,22 @@
       const unscheduledMatches = matchesForCategory.filter(x => !x.match.dateTime);
       const completedMatches = matchesForCategory.filter(x => x.match.status === "completato");
 
-      // Calcolo date e conteggi Sabato, Domenica ed eventuali Lunedì/Martedì
-      const { satDate, sunDate, monDate, tueDate } = this.getTournamentWeekendDates(allMatches);
-      const satMatches = matchesForCategory.filter(x => this.isMatchOnDay(x.match, "sabato", satDate, sunDate, monDate, tueDate));
-      const sunMatches = matchesForCategory.filter(x => this.isMatchOnDay(x.match, "domenica", satDate, sunDate, monDate, tueDate));
-      const monMatches = monDate ? matchesForCategory.filter(x => this.isMatchOnDay(x.match, "lunedi", satDate, sunDate, monDate, tueDate)) : [];
-      const tueMatches = tueDate ? matchesForCategory.filter(x => this.isMatchOnDay(x.match, "martedi", satDate, sunDate, monDate, tueDate)) : [];
-      const historicalWeekends = this.getHistoricalWeekends(matchesForCategory, satDate, sunDate, monDate, tueDate);
+      // Calcolo date e conteggi Sabato, Domenica ed eventuali giorni extra
+      const { satDate, sunDate, extraDates } = this.getTournamentWeekendDates(allMatches);
+      const satMatches = matchesForCategory.filter(x => this.isMatchOnDay(x.match, "sabato", satDate, sunDate, extraDates));
+      const sunMatches = matchesForCategory.filter(x => this.isMatchOnDay(x.match, "domenica", satDate, sunDate, extraDates));
+      const extraDayEntries = extraDates.map(dStr => {
+        const key = this.getExtraDayKey(dStr);
+        const titleLabel = this.getWeekdayTitleLabel(dStr);
+        return {
+          key,
+          label: titleLabel.toUpperCase(),
+          titleLabel,
+          date: dStr,
+          matches: matchesForCategory.filter(x => this.isMatchOnDay(x.match, key, satDate, sunDate, extraDates))
+        };
+      });
+      const historicalWeekends = this.getHistoricalWeekends(matchesForCategory, satDate, sunDate, extraDates);
 
       // Seleziona il weekend predefinito nello storico se non impostato o non più valido
       if (!this.historySelectedWeekend && historicalWeekends.length > 0) {
@@ -786,8 +1001,14 @@
         }
       }
 
+      // Compatibilità con selezioni legacy "lunedi" / "martedi"
+      if (this.scheduleSelectedDay === "lunedi" || this.scheduleSelectedDay === "martedi") {
+        const legacyDate = this.parseExtraDayKey(this.scheduleSelectedDay, extraDates);
+        if (legacyDate) this.scheduleSelectedDay = this.getExtraDayKey(legacyDate);
+      }
+
       // Se non è selezionato un giorno valido, default a sabato
-      const validScheduleDays = ["sabato", "domenica", ...(monDate ? ["lunedi"] : []), ...(tueDate ? ["martedi"] : []), "unscheduled", "history"];
+      const validScheduleDays = ["sabato", "domenica", ...extraDayEntries.map(d => d.key), "unscheduled", "history"];
       if (this.scheduleSelectedDay === "other") {
         this.scheduleSelectedDay = "history";
       }
@@ -797,14 +1018,9 @@
 
       const weekendDays = [
         { key: "sabato", label: "SABATO", titleLabel: "Sabato", date: satDate, matches: satMatches },
-        { key: "domenica", label: "DOMENICA", titleLabel: "Domenica", date: sunDate, matches: sunMatches }
+        { key: "domenica", label: "DOMENICA", titleLabel: "Domenica", date: sunDate, matches: sunMatches },
+        ...extraDayEntries
       ];
-      if (monDate) {
-        weekendDays.push({ key: "lunedi", label: "LUNEDÌ", titleLabel: "Lunedì", date: monDate, matches: monMatches });
-      }
-      if (tueDate) {
-        weekendDays.push({ key: "martedi", label: "MARTEDÌ", titleLabel: "Martedì", date: tueDate, matches: tueMatches });
-      }
       const dayTitles = weekendDays.map(d => d.titleLabel);
       const daysJoinE = dayTitles.length > 1 ? `${dayTitles.slice(0, -1).join(', ')} e ${dayTitles[dayTitles.length - 1]}` : dayTitles[0];
       const daysJoinO = dayTitles.length > 1 ? `${dayTitles.slice(0, -1).join(', ')} o ${dayTitles[dayTitles.length - 1]}` : dayTitles[0];
@@ -863,14 +1079,17 @@
 
                   let matchDay = null;
                   if (hasDateTime) {
-                    if (this.isMatchOnDay(m, "sabato", satDate, sunDate, monDate, tueDate)) matchDay = "sabato";
-                    else if (this.isMatchOnDay(m, "domenica", satDate, sunDate, monDate, tueDate)) matchDay = "domenica";
-                    else if (monDate && this.isMatchOnDay(m, "lunedi", satDate, sunDate, monDate, tueDate)) matchDay = "lunedi";
-                    else if (tueDate && this.isMatchOnDay(m, "martedi", satDate, sunDate, monDate, tueDate)) matchDay = "martedi";
+                    if (this.isMatchOnDay(m, "sabato", satDate, sunDate, extraDates)) matchDay = "sabato";
+                    else if (this.isMatchOnDay(m, "domenica", satDate, sunDate, extraDates)) matchDay = "domenica";
                     else {
-                      const d = new Date(m.dateTime);
-                      if (d.getDay() === 6) matchDay = "sabato";
-                      if (d.getDay() === 0) matchDay = "domenica";
+                      const dStr = m.dateTime.substring(0, 10);
+                      if (extraDates.includes(dStr)) {
+                        matchDay = this.getExtraDayKey(dStr);
+                      } else {
+                        const d = new Date(m.dateTime);
+                        if (d.getDay() === 6) matchDay = "sabato";
+                        if (d.getDay() === 0) matchDay = "domenica";
+                      }
                     }
                   }
 
@@ -1063,45 +1282,27 @@
                   <input type="date" id="admin-weekend-sun" value="${sunDate || ''}" onchange="app.setWeekendDates(null, this.value); this.blur();" onfocus="this.blur();" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10 pointer-events-none">
                 </div>
 
-                ${monDate ? `
-                  <!-- Tastino Lunedì Giallo -->
+                ${extraDayEntries.map((ed, idx) => `
+                  <!-- Tastino Giorno Extra Giallo -->
                   <div class="flex items-center gap-1.5 bg-yellow-400 text-blue-950 px-3 py-1.5 rounded-xl border-2 border-yellow-300 shadow-sm font-black select-none">
-                    <div onclick="app.openDatePicker('admin-weekend-mon', event)" title="Clicca per aprire il calendario e cambiare la data di Lunedì" class="relative flex items-center gap-2 cursor-pointer">
+                    <div onclick="app.openDatePicker('admin-weekend-extra-${idx}', event)" title="Clicca per aprire il calendario e cambiare questa data extra" class="relative flex items-center gap-2 cursor-pointer">
                       <svg class="w-4 h-4 text-blue-950 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                      <span class="text-xs uppercase tracking-wide font-black select-none">Lunedì:</span>
+                      <span class="text-xs uppercase tracking-wide font-black select-none">${ed.titleLabel}:</span>
                       <span class="text-xs px-2.5 py-1 bg-yellow-300 hover:bg-yellow-200 border border-yellow-600 rounded-lg text-blue-950 font-black shadow-xs select-none inline-flex items-center gap-1.5">
-                        <span class="select-none">${this.formatDate(monDate)}</span>
+                        <span class="select-none">${this.formatDate(ed.date)}</span>
                         <svg class="w-3.5 h-3.5 text-blue-950/70 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                       </span>
-                      <input type="date" id="admin-weekend-mon" value="${monDate}" onchange="app.setWeekendDates(null, null, this.value, undefined); this.blur();" onfocus="this.blur();" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10 pointer-events-none">
+                      <input type="date" id="admin-weekend-extra-${idx}" value="${ed.date}" onchange="app.updateExtraWeekendDate('${ed.date}', this.value); this.blur();" onfocus="this.blur();" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10 pointer-events-none">
                     </div>
-                    <button type="button" onclick="app.setWeekendDates(null, null, '', undefined)" title="Rimuovi Lunedì da questo weekend" class="ml-0.5 w-5 h-5 rounded-md bg-blue-950/15 hover:bg-rose-600 hover:text-white text-blue-950 flex items-center justify-center text-xs font-black transition cursor-pointer">✕</button>
+                    <button type="button" onclick="app.removeExtraWeekendDate('${ed.date}')" title="Rimuovi ${ed.titleLabel} da questo weekend" class="ml-0.5 w-5 h-5 rounded-md bg-blue-950/15 hover:bg-rose-600 hover:text-white text-blue-950 flex items-center justify-center text-xs font-black transition cursor-pointer">✕</button>
                   </div>
-                ` : `
-                  <button type="button" onclick="app.setWeekendDates(null, null, '${this.addDaysToIsoDate(sunDate, 1)}', undefined)" title="Aggiungi il Lunedì successivo a questo weekend" class="bg-white/15 hover:bg-white/25 text-yellow-300 font-black text-xs px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1 border border-yellow-400/50 select-none">
-                    <span>+ Lunedì</span>
-                  </button>
-                `}
+                `).join('')}
 
-                ${tueDate ? `
-                  <!-- Tastino Martedì Giallo -->
-                  <div class="flex items-center gap-1.5 bg-yellow-400 text-blue-950 px-3 py-1.5 rounded-xl border-2 border-yellow-300 shadow-sm font-black select-none">
-                    <div onclick="app.openDatePicker('admin-weekend-tue', event)" title="Clicca per aprire il calendario e cambiare la data di Martedì" class="relative flex items-center gap-2 cursor-pointer">
-                      <svg class="w-4 h-4 text-blue-950 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                      <span class="text-xs uppercase tracking-wide font-black select-none">Martedì:</span>
-                      <span class="text-xs px-2.5 py-1 bg-yellow-300 hover:bg-yellow-200 border border-yellow-600 rounded-lg text-blue-950 font-black shadow-xs select-none inline-flex items-center gap-1.5">
-                        <span class="select-none">${this.formatDate(tueDate)}</span>
-                        <svg class="w-3.5 h-3.5 text-blue-950/70 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                      </span>
-                      <input type="date" id="admin-weekend-tue" value="${tueDate}" onchange="app.setWeekendDates(null, null, undefined, this.value); this.blur();" onfocus="this.blur();" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10 pointer-events-none">
-                    </div>
-                    <button type="button" onclick="app.setWeekendDates(null, null, undefined, '')" title="Rimuovi Martedì da questo weekend" class="ml-0.5 w-5 h-5 rounded-md bg-blue-950/15 hover:bg-rose-600 hover:text-white text-blue-950 flex items-center justify-center text-xs font-black transition cursor-pointer">✕</button>
-                  </div>
-                ` : `
-                  <button type="button" onclick="app.setWeekendDates(null, null, undefined, '${this.addDaysToIsoDate(sunDate, 2)}')" title="Aggiungi il Martedì successivo a questo weekend" class="bg-white/15 hover:bg-white/25 text-yellow-300 font-black text-xs px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1 border border-yellow-400/50 select-none">
-                    <span>+ Martedì</span>
-                  </button>
-                `}
+                <!-- Aggiungi Giorno Extra Flessibile -->
+                <div onclick="app.openDatePicker('admin-weekend-add-extra', event)" title="Aggiungi una giornata infrasettimanale o festiva a questo weekend" class="relative bg-white/15 hover:bg-white/25 text-yellow-300 font-black text-xs px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1 border border-yellow-400/50 select-none">
+                  <span>+ Giorno Extra</span>
+                  <input type="date" id="admin-weekend-add-extra" value="" onchange="if(this.value){ app.addExtraWeekendDate(this.value); this.value=''; } this.blur();" onfocus="this.blur();" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10 pointer-events-none">
+                </div>
 
                 <!-- Tasto Prossimo Weekend Giallo -->
                 <button onclick="app.setWeekendToNext()" title="Imposta automaticamente al prossimo fine settimana" class="bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black text-xs px-3.5 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 shadow border-2 border-yellow-300 select-none">
@@ -1727,14 +1928,8 @@
     }
 
     getNextMatchDefault(court = null, dateStr = null, fallbackCategory = null) {
-      const { satDate, sunDate, monDate, tueDate } = this.getTournamentWeekendDates(this.getAllMatches());
-      const dayDateMap = {
-        sabato: satDate,
-        domenica: sunDate,
-        lunedi: monDate,
-        martedi: tueDate
-      };
-      const fallbackDayDate = dayDateMap[this.scheduleSelectedDay] || satDate;
+      const weekendDates = this.getTournamentWeekendDates(this.getAllMatches());
+      const fallbackDayDate = this.getDateForDayKey(this.scheduleSelectedDay, weekendDates) || weekendDates.satDate;
       const targetDate = dateStr || fallbackDayDate || this.formatIsoDateLocal(new Date());
       const targetCourt = court || "Campo 1 (Terra)";
 
@@ -1955,7 +2150,7 @@
 
     alignScheduleViewToMatch(dateTime) {
       if (dateTime) {
-        const { satDate, sunDate, monDate, tueDate } = this.getTournamentWeekendDates(this.getAllMatches());
+        const { satDate, sunDate, extraDates } = this.getTournamentWeekendDates(this.getAllMatches());
         const dStr = dateTime.substring(0, 10);
         const d = new Date(dateTime.length === 10 ? dateTime + 'T12:00:00' : dateTime);
         if (!isNaN(d.getTime())) {
@@ -1963,10 +2158,8 @@
             this.scheduleSelectedDay = "sabato";
           } else if (sunDate && dStr === sunDate) {
             this.scheduleSelectedDay = "domenica";
-          } else if (monDate && dStr === monDate) {
-            this.scheduleSelectedDay = "lunedi";
-          } else if (tueDate && dStr === tueDate) {
-            this.scheduleSelectedDay = "martedi";
+          } else if (extraDates.includes(dStr)) {
+            this.scheduleSelectedDay = this.getExtraDayKey(dStr);
           } else if (d.getDay() === 6) {
             this.scheduleSelectedDay = "sabato";
           } else if (d.getDay() === 0) {
@@ -2110,11 +2303,8 @@
       const phaseSelect = document.getElementById("create-match-phase");
       if (phaseSelect) phaseSelect.value = "Girone Unico";
 
-      const { satDate, sunDate, monDate, tueDate } = this.getTournamentWeekendDates(this.getAllMatches());
-      const defaultDate = (this.scheduleSelectedDay === "domenica" && sunDate)
-        || (this.scheduleSelectedDay === "lunedi" && monDate)
-        || (this.scheduleSelectedDay === "martedi" && tueDate)
-        || satDate;
+      const weekendDates = this.getTournamentWeekendDates(this.getAllMatches());
+      const defaultDate = this.getDateForDayKey(this.scheduleSelectedDay, weekendDates) || weekendDates.satDate;
 
       let targetDate = defaultDate;
       if (dateTime && dateTime.length === 10) {

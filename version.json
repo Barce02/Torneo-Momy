@@ -1,6 +1,6 @@
 {
-  "version": "1.5.0",
-  "buildTime": 1796728800000,
-  "releasedAt": "2026-12-08T12:20:00+01:00",
-  "notes": "Sicurezza Firebase Auth (migrazione automatica e upgrade password corte), pulizia moduli JS/data-seed e sincronizzazione granulare"
+  "version": "1.5.1",
+  "buildTime": 1796729400000,
+  "releasedAt": "2026-12-08T12:35:00+01:00",
+  "notes": "Giorni extra flessibili nel weekend (extraDates) gestibili direttamente dall'Admin"
 }

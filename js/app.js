@@ -9,8 +9,8 @@ function isUserAdmin(email) {
   return ADMIN_EMAILS.some(admin => admin.toLowerCase() === clean);
 }
 
-const APP_VERSION = "1.5.0";
-const APP_BUILD_TIME = 1796728800000;
+const APP_VERSION = "1.5.1";
+const APP_BUILD_TIME = 1796729400000;
 
 const ADMIN_EMAIL = "barcello.luca02@gmail.com";
 const USER_KEY = "torneo_momy_user_session_v7";
@@ -62,7 +62,7 @@ class App {
     }
 
     // Filtri calendario
-    this.scheduleSelectedDay = "sabato"; // "sabato", "domenica", "lunedi", "martedi", "unscheduled", "history"
+    this.scheduleSelectedDay = "sabato"; // "sabato", "domenica", "extra:YYYY-MM-DD", "unscheduled", "history"
     this.historySelectedWeekend = null; // chiave YYYY-MM-DD del weekend selezionato nello storico
     this.scheduleCategoryFilter = "all"; // "all" o categoria specifica per il calendario
     this.schedulePhaseFilter = "all";
