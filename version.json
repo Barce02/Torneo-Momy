@@ -1,6 +1,6 @@
 {
-  "version": "1.5.2",
-  "buildTime": 1796730000000,
-  "releasedAt": "2026-12-08T12:40:00+01:00",
-  "notes": "Persistenza login stabile tra chiusure/riaperture app (LOCAL persistence + nessuna disconnessione automatica su sessioni migrate)"
+  "version": "1.5.3",
+  "buildTime": 1796812500000,
+  "releasedAt": "2026-12-09T11:35:00+01:00",
+  "notes": "Compressione e ridimensionamento automatico delle foto profilo (max 200x200 JPEG) per ridurre spazio e banda Firebase"
 }

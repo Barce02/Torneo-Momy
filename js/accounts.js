@@ -1229,25 +1229,104 @@
       });
     }
 
-    handlePhotoUpload(event) {
+    compressAvatarImage(file, maxSize = 200) {
+      return new Promise((resolve, reject) => {
+        const useObjectUrl = typeof URL !== "undefined" && typeof URL.createObjectURL === "function";
+        const img = new Image();
+        let objectUrl = null;
+
+        const cleanup = () => {
+          if (objectUrl) {
+            try { URL.revokeObjectURL(objectUrl); } catch (e) {}
+            objectUrl = null;
+          }
+        };
+
+        img.onload = () => {
+          try {
+            const srcW = img.naturalWidth || img.width;
+            const srcH = img.naturalHeight || img.height;
+            if (!srcW || !srcH) {
+              cleanup();
+              reject(new Error("Dimensioni immagine non valide."));
+              return;
+            }
+
+            // Ritaglio quadrato centrato (coerente con object-cover degli avatar)
+            const side = Math.min(srcW, srcH);
+            const sx = Math.floor((srcW - side) / 2);
+            const sy = Math.floor((srcH - side) / 2);
+            const outSize = Math.min(maxSize, side);
+
+            const canvas = document.createElement("canvas");
+            canvas.width = outSize;
+            canvas.height = outSize;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) {
+              cleanup();
+              reject(new Error("Canvas non supportato dal browser."));
+              return;
+            }
+
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, outSize, outSize);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = "high";
+            ctx.drawImage(img, sx, sy, side, side, 0, 0, outSize, outSize);
+
+            let dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+            if (dataUrl.length > 45000) {
+              dataUrl = canvas.toDataURL("image/jpeg", 0.6);
+            }
+            cleanup();
+            resolve(dataUrl);
+          } catch (err) {
+            cleanup();
+            reject(err);
+          }
+        };
+
+        img.onerror = () => {
+          cleanup();
+          reject(new Error("Impossibile leggere il file immagine selezionato."));
+        };
+
+        if (useObjectUrl) {
+          objectUrl = URL.createObjectURL(file);
+          img.src = objectUrl;
+        } else {
+          const reader = new FileReader();
+          reader.onload = (e) => { img.src = e.target.result; };
+          reader.onerror = () => reject(new Error("Errore lettura file."));
+          reader.readAsDataURL(file);
+        }
+      });
+    }
+
+    async handlePhotoUpload(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
 
       if (!file.type.startsWith("image/")) {
         alert("Seleziona un file immagine valido.");
+        event.target.value = "";
         return;
       }
 
-      const reader = new FileReader();
-      reader.onload = (e) => {
+      try {
+        const compressedDataUrl = await this.compressAvatarImage(file, 200);
         if (!this.user) return;
-        this.user.photoUrl = e.target.result;
+        this.user.photoUrl = compressedDataUrl;
         delete this.user.presetAvatar;
         this.renderAccountAvatarPreview();
         this.renderUserBadge();
-        this.showToast("Foto caricata! Clicca 'Salva Modifiche' per confermare.", "info");
-      };
-      reader.readAsDataURL(file);
+        this.showToast("Foto ottimizzata e caricata! Clicca 'Salva Modifiche' per confermare.", "info");
+      } catch (err) {
+        console.warn("Errore compressione foto profilo:", err);
+        alert("Impossibile elaborare l'immagine selezionata. Prova con un'altra foto (JPG o PNG).");
+      } finally {
+        event.target.value = "";
+      }
     }
 
     removeAccountPhoto() {
