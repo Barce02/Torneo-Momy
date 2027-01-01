@@ -9,8 +9,8 @@ function isUserAdmin(email) {
   return ADMIN_EMAILS.some(admin => admin.toLowerCase() === clean);
 }
 
-const APP_VERSION = "1.6.0";
-const APP_BUILD_TIME = 1798830800000;
+const APP_VERSION = "1.6.1";
+const APP_BUILD_TIME = 1798831300000;
 
 const ADMIN_EMAIL = "barcello.luca02@gmail.com";
 const USER_KEY = "torneo_momy_user_session_v7";
@@ -69,7 +69,6 @@ class App {
     this.scheduleCourtFilter = "all";
     this.scheduleStatusFilter = "all";
     this.scheduleSearchQuery = "";
-    this.scheduleLayoutMode = "grid"; // "grid" (stile Wansport) o "cards"
     this.showAddExtraDayPicker = false;
     this.adminScheduleTab = "quick"; // "quick" (Assegnazione Rapida) o "courts" (Planning Campi 0-7)
     this.adminScheduleFilter = "unscheduled"; // "unscheduled" o "all"

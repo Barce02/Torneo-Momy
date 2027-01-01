@@ -423,14 +423,6 @@
       this.addExtraWeekendDate(val);
     }
 
-    setScheduleLayoutMode(mode) {
-      const scrollY = window.scrollY || window.pageYOffset || (document.documentElement ? document.documentElement.scrollTop : 0) || 0;
-      this.scheduleLayoutMode = mode === "cards" ? "cards" : "grid";
-      this.renderScheduleView();
-      window.scrollTo({ top: scrollY, behavior: "instant" });
-      requestAnimationFrame(() => window.scrollTo({ top: scrollY, behavior: "instant" }));
-    }
-
     openDatePicker(inputId, evt) {
       if (evt && typeof evt.stopPropagation === 'function') {
         try { evt.stopPropagation(); } catch (e) {}
@@ -1984,15 +1976,6 @@
             </div>
 
             <div class="no-print flex flex-wrap items-center gap-2">
-              <!-- Switcher Vista Griglia Campi (Wansport) / Schede -->
-              <div class="inline-flex items-center bg-slate-200/80 p-0.5 rounded-xl border border-slate-300/70">
-                <button type="button" onclick="app.setScheduleLayoutMode('grid')" class="text-[11px] font-black px-2.5 py-1 rounded-lg transition cursor-pointer flex items-center gap-1 ${(this.scheduleLayoutMode || 'grid') === 'grid' ? 'bg-blue-950 text-yellow-300 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
-                  <span>Griglia Campi</span>
-                </button>
-                <button type="button" onclick="app.setScheduleLayoutMode('cards')" class="text-[11px] font-black px-2.5 py-1 rounded-lg transition cursor-pointer flex items-center gap-1 ${this.scheduleLayoutMode === 'cards' ? 'bg-blue-950 text-yellow-300 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
-                  <span>Schede</span>
-                </button>
-              </div>
               ${dayMatches.length > 0 && this.isAdmin && !this.viewAsUser ? `
                 <button type="button" onclick="app.copyScheduleForWhatsApp()" title="Copia il programma del giorno formattato per WhatsApp" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold px-3 py-1.5 rounded-xl border border-emerald-300 shadow-2xs transition cursor-pointer flex items-center gap-1.5">
                   <svg class="w-3.5 h-3.5 text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
@@ -2017,169 +2000,38 @@
             </div>
           </div>
 
-          ${(this.scheduleLayoutMode || 'grid') === 'grid'
-            ? this.renderScheduleWansportGridHtml(courtsList, dayMatches, activeDayDate, dayLabel)
-            : ''}
+          ${this.renderScheduleWansportGridHtml(courtsList, dayMatches, activeDayDate, dayLabel)}
 
-          <!-- GRIGLIA SCHEDE DEGLI 8 CAMPI (VISIBILE IN MODALITÀ SCHEDE O IN STAMPA A4) -->
-          <div class="${(this.scheduleLayoutMode || 'grid') === 'grid' ? 'print-only' : ''} schedule-courts-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          <!-- Riepilogo A4 compatto solo per Stampa Bacheca (invisibile a schermo) -->
+          <div class="print-only schedule-courts-grid grid grid-cols-2 gap-3">
             ${courtsList.map(court => {
-              const courtId = (court.name || "").toLowerCase().replace(/[^a-z0-9]/g, '-');
               const courtMatches = dayMatches.filter(item => this.isMatchOnCourt(item.match, court))
                 .sort((a, b) => new Date(a.match.dateTime) - new Date(b.match.dateTime));
-
+              if (courtMatches.length === 0) return '';
               return `
-                <div id="${(this.scheduleLayoutMode || 'grid') === 'grid' ? 'print-court-card-' : 'court-card-'}${courtId}" class="schedule-court-card ${courtMatches.length === 0 ? 'schedule-empty-court' : ''} bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden flex flex-col justify-between transition-all hover:shadow-md">
-                  
-                  <!-- Intestazione Campo -->
-                  <div class="p-3.5 bg-gradient-to-r from-slate-900 to-blue-950 text-white flex items-center justify-between border-b border-slate-800">
-                    <div class="flex items-center gap-2">
-                      <span class="w-2.5 h-2.5 rounded-full ${court.surface.includes('Greenset') ? 'bg-emerald-400' : 'bg-amber-400'}"></span>
-                      <div>
-                        <h4 class="font-black text-sm text-white tracking-tight">${court.label}</h4>
-                        <span class="text-[9.5px] font-bold px-1.5 py-0.2 rounded ${court.badgeColor}">
-                          ${court.surface}
-                        </span>
-                      </div>
-                    </div>
-                    <span class="text-[11px] font-black px-2 py-0.5 rounded-full ${courtMatches.length > 0 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-400 border border-slate-700'}">
-                      ${courtMatches.length} ${courtMatches.length === 1 ? 'partita' : 'partite'}
-                    </span>
+                <div class="schedule-court-card bg-white rounded-xl border border-slate-400 overflow-hidden">
+                  <div class="px-3 py-2 bg-slate-900 text-white font-black text-xs flex justify-between">
+                    <span>${court.label.toUpperCase()} — ${court.surface}</span>
+                    <span>${courtMatches.length}</span>
                   </div>
-
-                  <!-- Lista Partite del Campo -->
-                  <div class="p-3 sm:p-3.5 flex-grow space-y-2.5 min-h-[170px]">
-                    ${courtMatches.length === 0 ? `
-                      <div class="h-full flex flex-col items-center justify-center text-center p-4 text-gray-400 space-y-1.5">
-                        <svg class="w-7 h-7 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
-                        <span class="text-xs font-semibold text-gray-600">Nessuna partita</span>
-                        <span class="text-[10px] text-gray-400">Campo libero per ${dayLabel}</span>
-                        ${this.isAdmin && !this.viewAsUser ? `
-                          <button onclick="app.openAssignCourtModal('${court.name}', '${activeDayDate}')" class="mt-2 text-xs font-bold text-blue-950 bg-yellow-400 hover:bg-yellow-300 px-3 py-1.5 rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1">
-                            <span>+ Assegna Incontro</span>
-                          </button>
-                        ` : ''}
-                      </div>
-                    ` : `
-                      <div class="space-y-2.5">
-                        ${courtMatches.map(item => {
-                          const m = item.match;
-                          const p1 = this.tournamentManager.getPlayer(m.player1Id);
-                          const p2 = this.tournamentManager.getPlayer(m.player2Id);
-                          const timeRange = m.dateTime ? this.formatMatchTimeRange(m.dateTime, item.category) : null;
-                          const timeStr = timeRange ? timeRange.range : (m.dateTime ? new Date(m.dateTime).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '');
-                          const isUserMatch = this.user && this.isMatchForUser(m, this.user);
-
-                          const isLive = m.status === 'in_corso';
-                          const isCompleted = m.status === 'completato';
-
-                          return `
-                            <div class="schedule-match-card rounded-xl p-3 border transition-all ${isUserMatch ? 'bg-gradient-to-br from-amber-50 to-blue-50/60 border-2 border-yellow-400 shadow-md ring-1 ring-yellow-400/40' : 'bg-slate-50 border-gray-200 hover:border-blue-300'} space-y-2">
-                              
-                              <div class="flex items-center justify-between text-[11px] flex-wrap gap-1">
-                                <div class="flex items-center gap-1.5">
-                                  <span class="font-black text-blue-950 bg-blue-100 px-2 py-0.5 rounded-md border border-blue-200 text-xs">
-                                    ore ${timeStr}
-                                  </span>
-                                  ${isUserMatch ? `
-                                    <span class="no-print bg-yellow-400 text-blue-950 font-black text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wider shadow-xs animate-pulse">
-                                      Tuo Match
-                                    </span>
-                                  ` : ''}
-                                </div>
-                                <div>
-                                  ${isLive ? `
-                                    <span class="inline-flex items-center gap-1 bg-amber-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-xs">
-                                      <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span> Live
-                                    </span>
-                                  ` : isCompleted ? `
-                                    <span class="bg-emerald-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-xs">
-                                      Terminato
-                                    </span>
-                                  ` : `
-                                    <span class="bg-blue-100 text-blue-900 text-[10px] font-bold px-2 py-0.5 rounded-full border border-blue-200">
-                                      In Programma
-                                    </span>
-                                  `}
-                                </div>
-                              </div>
-
-                              <!-- Giocatori Partecipanti -->
-                              <div class="bg-white p-2.5 rounded-lg border border-gray-200 space-y-1.5 text-xs ${this.isAdmin && !this.viewAsUser ? 'cursor-pointer hover:border-emerald-500 hover:bg-emerald-50/30 transition' : ''}" ${this.isAdmin && !this.viewAsUser ? `onclick="app.openScoreModalForMatch('${item.type}', '${item.groupKey !== undefined ? item.groupKey : item.roundIndex}', '${m.id}', '${item.category}')" title="Clicca per inserire o modificare il risultato"` : ''}>
-                                <!-- Giocatore 1 -->
-                                <div class="flex items-center justify-between">
-                                  <div class="flex items-center gap-1.5 truncate max-w-[80%]">
-                                    <span class="font-bold text-gray-900 truncate">${p1 ? p1.name : (m.player1Id || 'In attesa')}</span>
-                                    ${p1 && p1.ranking ? `<span class="text-[9px] font-mono bg-gray-100 text-gray-600 px-1 rounded">${p1.ranking}</span>` : ''}
-                                    ${this.user && this.isMatchForUser({ player1Id: m.player1Id }, this.user) ? `<span class="no-print text-[9px] bg-yellow-400 text-blue-950 font-black px-1.5 py-0.2 rounded">TU</span>` : ''}
-                                  </div>
-                                  ${m.games1 !== null && m.games1 !== undefined ? `
-                                    <span class="font-black text-xs text-blue-950 font-mono bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">${m.games1}</span>
-                                  ` : ''}
-                                </div>
-
-                                <div class="text-[10px] font-extrabold text-gray-400 text-center tracking-wider">VS</div>
-
-                                <!-- Giocatore 2 -->
-                                <div class="flex items-center justify-between">
-                                  <div class="flex items-center gap-1.5 truncate max-w-[80%]">
-                                    <span class="font-bold text-gray-900 truncate">${p2 ? p2.name : (m.player2Id || 'In attesa')}</span>
-                                    ${p2 && p2.ranking ? `<span class="text-[9px] font-mono bg-gray-100 text-gray-600 px-1 rounded">${p2.ranking}</span>` : ''}
-                                    ${this.user && this.isMatchForUser({ player2Id: m.player2Id }, this.user) ? `<span class="no-print text-[9px] bg-yellow-400 text-blue-950 font-black px-1.5 py-0.2 rounded">TU</span>` : ''}
-                                  </div>
-                                  ${m.games2 !== null && m.games2 !== undefined ? `
-                                    <span class="font-black text-xs text-blue-950 font-mono bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">${m.games2}</span>
-                                  ` : ''}
-                                </div>
-                              </div>
-
-                              <!-- Punteggio Se Completato -->
-                              ${isCompleted && m.scores ? `
-                                <div class="text-[11px] font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-1 rounded text-center border border-emerald-200">
-                                  Risultato Finale: <strong>${m.scores}</strong>
-                                </div>
-                              ` : ''}
-
-                              <!-- Fase e Categoria -->
-                              <div class="flex items-center justify-between text-[10px] text-gray-500 pt-1 border-t border-gray-100">
-                                <span class="font-semibold text-blue-900 truncate max-w-[130px]">${item.phase}</span>
-                                <span class="text-gray-400 uppercase truncate font-bold">${item.category}</span>
-                              </div>
-
-                              <!-- Azioni Admin -->
-                              ${this.isAdmin && !this.viewAsUser ? `
-                                <div class="no-print flex items-center justify-between gap-1.5 pt-2 border-t border-gray-200 text-xs">
-                                  <button onclick="app.openScoreModalForMatch('${item.type}', '${item.groupKey !== undefined ? item.groupKey : item.roundIndex}', '${m.id}', '${item.category}')" class="flex-1 ${isCompleted ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300 font-bold' : 'bg-emerald-600 hover:bg-emerald-700 text-white font-black shadow-xs'} text-xs py-1.5 px-2.5 rounded-xl border transition cursor-pointer flex items-center justify-center gap-1.5">
-                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-                                    <span>${isCompleted ? `Modifica (${m.scores})` : 'Inserisci Risultato'}</span>
-                                  </button>
-                                  <div class="flex items-center gap-1 flex-shrink-0">
-                                    <button onclick="app.openScheduleMatchModal('${item.type}', '${item.groupKey !== undefined ? item.groupKey : item.roundIndex}', '${m.id}', '${item.category}')" class="text-blue-700 hover:text-blue-900 font-bold bg-blue-50 hover:bg-blue-100 px-2 py-1.5 rounded-lg border border-blue-200 transition cursor-pointer" title="Modifica partecipanti, orario e campo">
-                                      Orario
-                                    </button>
-                                    <button onclick="app.removeMatchSchedule('${item.type}', '${item.groupKey !== undefined ? item.groupKey : item.roundIndex}', '${m.id}', '${item.category}')" class="text-amber-700 hover:text-amber-900 font-bold bg-amber-50 hover:bg-amber-100 px-2 py-1.5 rounded-lg border border-amber-200 transition cursor-pointer" title="Libera orario e campo">
-                                      Libera
-                                    </button>
-                                    <button onclick="app.deleteMatch('${item.type}', '${item.groupKey !== undefined ? item.groupKey : item.roundIndex}', '${m.id}', '${item.category}')" class="text-rose-600 hover:text-rose-800 font-bold p-1.5 rounded-lg hover:bg-rose-50 transition cursor-pointer" title="Elimina incontro">
-                                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-                                    </button>
-                                  </div>
-                                </div>
-                              ` : ''}
-
-                            </div>
-                          `;
-                        }).join('')}
-
-                        ${this.isAdmin && !this.viewAsUser ? `
-                          <button onclick="app.openAssignCourtModal('${court.name}', '${activeDayDate}')" class="w-full text-center text-xs font-bold text-blue-950 bg-yellow-400 hover:bg-yellow-300 py-1.5 px-2 rounded-xl transition cursor-pointer shadow-xs flex items-center justify-center gap-1">
-                            <span>+ Aggiungi altra partita a questo campo</span>
-                          </button>
-                        ` : ''}
-                      </div>
-                    `}
+                  <div class="p-2.5 space-y-2">
+                    ${courtMatches.map(item => {
+                      const m = item.match;
+                      const p1 = this.tournamentManager.getPlayer(m.player1Id);
+                      const p2 = this.tournamentManager.getPlayer(m.player2Id);
+                      const timeRange = m.dateTime ? this.formatMatchTimeRange(m.dateTime, item.category) : null;
+                      return `
+                        <div class="schedule-match-card border border-slate-300 rounded-lg p-2 text-xs">
+                          <div class="flex justify-between font-bold text-[11px] mb-1">
+                            <span>ore ${timeRange ? timeRange.range : ''}</span>
+                            <span>${item.category}</span>
+                          </div>
+                          <div class="font-bold">${this.escapeHtml(p1 ? p1.name : (m.player1Id || 'In attesa'))} vs ${this.escapeHtml(p2 ? p2.name : (m.player2Id || 'In attesa'))}</div>
+                          ${m.status === 'completato' && m.scores ? `<div class="text-[11px] font-mono font-bold mt-0.5">Risultato: ${this.escapeHtml(m.scores)}</div>` : ''}
+                        </div>
+                      `;
+                    }).join('')}
                   </div>
-
                 </div>
               `;
             }).join('')}

@@ -1,6 +1,6 @@
 {
-  "version": "1.6.0",
-  "buildTime": 1798830800000,
-  "releasedAt": "2027-01-01T19:55:00+01:00",
-  "notes": "Fix selettore '+ Giorno Extra' e date weekend (niente più chiusura immediata) + nuovo Calendario grafico orizzontale stile Wansport per tutti gli 8 campi con modale dettagli/azioni rapide"
+  "version": "1.6.1",
+  "buildTime": 1798831300000,
+  "releasedAt": "2027-01-01T19:58:00+01:00",
+  "notes": "Calendario esclusivamente in vista griglia campi orizzontale stile Wansport (rimossa vista a schede)"
 }
