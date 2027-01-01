@@ -976,6 +976,23 @@
       this.showToast(`Pubblicate ${publishedCount} partite nel Calendario Ufficiale!`, "success", 4500);
     }
 
+    togglePlannerPlayerEditor(playerId) {
+      const scrollY = window.scrollY || window.pageYOffset || 0;
+      this.plannerEditingPlayerId = (this.plannerEditingPlayerId === playerId) ? null : playerId;
+      this.renderAdminPlannerView();
+      window.scrollTo({ top: scrollY, behavior: "instant" });
+      requestAnimationFrame(() => window.scrollTo({ top: scrollY, behavior: "instant" }));
+    }
+
+    togglePlannerCategorySection(cat) {
+      const scrollY = window.scrollY || window.pageYOffset || 0;
+      if (!this.plannerCollapsedCats) this.plannerCollapsedCats = {};
+      this.plannerCollapsedCats[cat] = !this.plannerCollapsedCats[cat];
+      this.renderAdminPlannerView();
+      window.scrollTo({ top: scrollY, behavior: "instant" });
+      requestAnimationFrame(() => window.scrollTo({ top: scrollY, behavior: "instant" }));
+    }
+
     // ==========================================
     // RENDER SEZIONE ADMIN: DISPONIBILITÀ & GENERA
     // ==========================================
@@ -1002,67 +1019,40 @@
 
       const availCountTotal = this.getAvailablePlayerCountForWeekend(weekendDays);
       const draftCount = (planner.draftMatches || []).length;
-
-      // Conteggio disponibili per categoria
-      const availByCat = {};
-      TournamentManager.CATEGORIES.forEach(c => {
-        const playersInCat = this.tournamentManager.getPlayersByCategory(c);
-        availByCat[c] = playersInCat.filter(p =>
-          weekendDays.some(d => !!this.getPlayerAvailabilityForDate(p.id, d.date))
-        ).length;
-      });
-
       const weekendSummaryLabel = weekendDays.map(d => d.fullLabel).join(" • ");
 
       let html = `
-        <div class="space-y-5">
-          <!-- Banner Superiore -->
-          <div class="bg-gradient-to-r from-slate-950 via-blue-950 to-indigo-950 rounded-2xl p-5 sm:p-6 text-white shadow-xl border-2 border-yellow-400">
-            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div>
-                <div class="flex items-center gap-2 flex-wrap mb-1">
-                  <span class="bg-yellow-400 text-blue-950 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full shadow-xs">
-                    Solo Admin • Privato
-                  </span>
-                  <span class="text-xs text-blue-200 font-semibold">${this.escapeHtml(weekendSummaryLabel)}</span>
-                </div>
-                <h2 class="text-xl sm:text-2xl font-black tracking-tight">Disponibilità &amp; Generazione Automatica</h2>
-                <p class="text-xs text-blue-200 mt-0.5 max-w-2xl">
-                  Seleziona chi può giocare (default <strong>14:00–19:00</strong> se non cambi nulla), genera gli abbinamenti di pari livello in base alla classifica, scegli i campi in supervisione e poi pubblica.
-                </p>
-              </div>
-
+        <div class="space-y-3.5">
+          <!-- Barra Superiore Compatta -->
+          <div class="bg-gradient-to-r from-slate-950 via-blue-950 to-indigo-950 rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 text-white shadow-md border border-yellow-400/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="min-w-0">
               <div class="flex items-center gap-2 flex-wrap">
-                <button type="button" onclick="app.switchTab('schedule')" class="bg-white/10 hover:bg-white/20 text-white font-semibold text-xs px-3 py-2 rounded-xl border border-white/20 transition cursor-pointer">
-                  Cambia Date Weekend
-                </button>
-                <button type="button" onclick="app.generateAutomaticWeekendDraft()" class="bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-md transition cursor-pointer flex items-center gap-1.5">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                  <span>Genera Bozza (${availCountTotal} disp.)</span>
-                </button>
+                <span class="bg-yellow-400 text-blue-950 text-[9.5px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full">Solo Admin</span>
+                <span class="text-[11px] text-blue-200 font-semibold truncate">${this.escapeHtml(weekendSummaryLabel)}</span>
               </div>
+              <h2 class="text-base sm:text-lg font-black tracking-tight mt-0.5">Disponibilità &amp; Genera Partite</h2>
             </div>
 
-            <!-- Contatori rapidi per categoria -->
-            <div class="grid grid-cols-3 gap-2 mt-4 pt-3.5 border-t border-blue-800/70 text-center">
-              ${TournamentManager.CATEGORIES.map(c => `
-                <div class="bg-white/10 rounded-xl px-2.5 py-2 border border-white/10">
-                  <div class="text-[10px] font-bold text-blue-200 truncate">${c}</div>
-                  <div class="text-sm sm:text-base font-black text-yellow-300">${availByCat[c]} <span class="text-[10px] font-medium text-white/80">disp.</span></div>
-                </div>
-              `).join('')}
+            <div class="flex items-center gap-2 flex-wrap flex-shrink-0">
+              <button type="button" onclick="app.switchTab('schedule')" class="bg-white/10 hover:bg-white/20 text-blue-100 font-semibold text-xs px-3 py-2 rounded-xl border border-white/15 transition cursor-pointer">
+                Date Weekend
+              </button>
+              <button type="button" onclick="app.generateAutomaticWeekendDraft()" class="bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black text-xs px-4 py-2 rounded-xl shadow transition cursor-pointer flex items-center gap-1.5">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                <span>Genera Bozza (${availCountTotal})</span>
+              </button>
             </div>
           </div>
 
-          <!-- Switcher 2 Passaggi: 1. Disponibilità | 2. Supervisione & Pubblica -->
-          <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-2 flex items-center gap-2">
-            <button type="button" onclick="app.setPlannerSubTab('availability')" class="flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black transition cursor-pointer flex items-center justify-center gap-2 ${subTab === 'availability' ? 'bg-blue-950 text-yellow-300 shadow' : 'text-gray-600 hover:bg-gray-100'}">
-              <span>1. Segna Disponibilità</span>
-              <span class="text-[10px] px-2 py-0.5 rounded-full ${subTab === 'availability' ? 'bg-yellow-400 text-blue-950' : 'bg-gray-200 text-gray-700'}">${availCountTotal}</span>
+          <!-- Switcher 2 Passaggi Compatto -->
+          <div class="bg-white rounded-xl border border-gray-200 shadow-2xs p-1.5 flex items-center gap-1.5">
+            <button type="button" onclick="app.setPlannerSubTab('availability')" class="flex-1 py-2 px-3 rounded-lg text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${subTab === 'availability' ? 'bg-blue-950 text-yellow-300 shadow-xs' : 'text-gray-600 hover:bg-gray-100'}">
+              <span>1. Disponibilità</span>
+              <span class="text-[10px] px-1.5 py-0.2 rounded-full ${subTab === 'availability' ? 'bg-yellow-400 text-blue-950' : 'bg-gray-200 text-gray-700'}">${availCountTotal}</span>
             </button>
-            <button type="button" onclick="app.setPlannerSubTab('draft')" class="flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black transition cursor-pointer flex items-center justify-center gap-2 ${subTab === 'draft' ? 'bg-blue-950 text-yellow-300 shadow' : 'text-gray-600 hover:bg-gray-100'}">
+            <button type="button" onclick="app.setPlannerSubTab('draft')" class="flex-1 py-2 px-3 rounded-lg text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${subTab === 'draft' ? 'bg-blue-950 text-yellow-300 shadow-xs' : 'text-gray-600 hover:bg-gray-100'}">
               <span>2. Supervisione &amp; Pubblica</span>
-              <span class="text-[10px] px-2 py-0.5 rounded-full ${draftCount > 0 ? (subTab === 'draft' ? 'bg-emerald-400 text-slate-950' : 'bg-emerald-600 text-white') : 'bg-gray-200 text-gray-600'}">${draftCount}</span>
+              <span class="text-[10px] px-1.5 py-0.2 rounded-full ${draftCount > 0 ? (subTab === 'draft' ? 'bg-emerald-400 text-slate-950' : 'bg-emerald-600 text-white') : 'bg-gray-200 text-gray-600'}">${draftCount}</span>
             </button>
           </div>
       `;
@@ -1093,78 +1083,97 @@
       }
     }
 
+    getPlannerCategoryTheme(cat) {
+      if (cat === "Pre Agonistica U12") {
+        return {
+          headerBg: "bg-indigo-950 text-white border-indigo-900",
+          dot: "bg-indigo-400",
+          badge: "bg-indigo-400/20 text-indigo-100 border-indigo-400/40",
+          border: "border-indigo-200"
+        };
+      }
+      if (cat === "Pre Agonistica") {
+        return {
+          headerBg: "bg-purple-950 text-white border-purple-900",
+          dot: "bg-purple-400",
+          badge: "bg-purple-400/20 text-purple-100 border-purple-400/40",
+          border: "border-purple-200"
+        };
+      }
+      return {
+        headerBg: "bg-emerald-950 text-white border-emerald-900",
+        dot: "bg-emerald-400",
+        badge: "bg-emerald-400/20 text-emerald-100 border-emerald-400/40",
+        border: "border-emerald-200"
+      };
+    }
+
     renderPlannerAvailabilityTabHtml(planner, weekendDays, catFilter, sortMode, searchQuery, availCountTotal) {
       const timeSlotsStart = this.getTimeSlotOptions(8, 22);
       const timeSlotsEnd = this.getTimeSlotOptions(9, 23);
-
-      // Costruisci elenco atleti con posizione classifica e punti
-      const allEntries = [];
-      TournamentManager.CATEGORIES.forEach(cat => {
-        const standings = this.tournamentManager.getGroupStandings("single", cat);
-        standings.forEach((s, idx) => {
-          allEntries.push({
-            player: s.player,
-            category: cat,
-            rankPos: idx + 1,
-            points: s.points,
-            played: s.played,
-            diff: s.diff
-          });
-        });
-      });
-
+      const collapsedCats = this.plannerCollapsedCats || {};
       const q = (searchQuery || "").toLowerCase().trim();
-      let filtered = allEntries.filter(entry => {
-        const hasAvail = weekendDays.some(d => !!this.getPlayerAvailabilityForDate(entry.player.id, d.date));
-        if (catFilter === "available" && !hasAvail) return false;
-        if (TournamentManager.CATEGORIES.includes(catFilter) && entry.category !== catFilter) return false;
-        if (q) {
-          const p = entry.player;
-          const full = `${p.firstName || ''} ${p.lastName || ''} ${p.name || ''} ${p.ranking || ''}`.toLowerCase();
-          if (!full.includes(q)) return false;
+
+      // Prepara dati raggruppati per categoria
+      const categoriesToShow = TournamentManager.CATEGORIES.filter(cat =>
+        !TournamentManager.CATEGORIES.includes(catFilter) || catFilter === cat
+      );
+
+      let totalPlayersCount = 0;
+      const categoryBlocks = TournamentManager.CATEGORIES.map(cat => {
+        const standings = this.tournamentManager.getGroupStandings("single", cat);
+        totalPlayersCount += standings.length;
+        const entries = standings.map((s, idx) => ({
+          player: s.player,
+          category: cat,
+          rankPos: idx + 1,
+          points: s.points,
+          played: s.played
+        }));
+        const availInCat = entries.filter(e =>
+          weekendDays.some(d => !!this.getPlayerAvailabilityForDate(e.player.id, d.date))
+        ).length;
+
+        let visible = entries.filter(entry => {
+          const isAvail = weekendDays.some(d => !!this.getPlayerAvailabilityForDate(entry.player.id, d.date));
+          if (catFilter === "available" && !isAvail) return false;
+          if (q) {
+            const p = entry.player;
+            const full = `${p.firstName || ''} ${p.lastName || ''} ${p.name || ''} ${p.ranking || ''}`.toLowerCase();
+            if (!full.includes(q)) return false;
+          }
+          return true;
+        });
+
+        if (sortMode === "alpha") {
+          visible = visible.slice().sort((a, b) => this.compareByLastName(a.player, b.player));
         }
-        return true;
+
+        return { cat, total: entries.length, availInCat, visible };
       });
 
-      if (sortMode === "alpha") {
-        filtered.sort((a, b) => this.compareByLastName(a.player, b.player));
-      } else {
-        // Per categoria e posizione in classifica
-        const catOrder = { "Pre Agonistica U12": 0, "Pre Agonistica": 1, "SAT": 2 };
-        filtered.sort((a, b) => (catOrder[a.category] - catOrder[b.category]) || (a.rankPos - b.rankPos));
-      }
+      const shownBlocks = categoryBlocks.filter(b => categoriesToShow.includes(b.cat) && (catFilter !== "available" || b.visible.length > 0));
 
       return `
-        <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 sm:p-5 space-y-4">
-          <!-- Opzione numero partite e azioni -->
-          <div class="bg-blue-50/70 border border-blue-200 rounded-xl p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <label class="flex items-start sm:items-center gap-2.5 cursor-pointer text-xs text-blue-950 font-semibold">
-              <input type="checkbox" ${planner.options?.allowTwoMatchesWeekend ? 'checked' : ''} onchange="app.togglePlannerAllowTwoMatches(this.checked)" class="w-4 h-4 mt-0.5 sm:mt-0 text-blue-600 rounded border-gray-300 focus:ring-blue-500 cursor-pointer">
-              <span>Permetti fino a <strong>2 partite nel weekend</strong> agli atleti disponibili su più giorni <span class="text-blue-700/80 font-normal">(se deselezionato: massimo 1 partita a weekend)</span></span>
-            </label>
-            <button type="button" onclick="app.clearAllPlannerAvailability()" class="self-start md:self-auto text-xs font-bold text-rose-700 bg-white hover:bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-xl transition cursor-pointer whitespace-nowrap">
-              Azzera Disponibilità
-            </button>
-          </div>
-
-          <!-- Filtri Categoria, Ricerca e Ordinamento -->
-          <div class="space-y-3 pb-3 border-b border-gray-100">
+        <div class="space-y-3.5">
+          <!-- Controlli Compatti (Filtri + Ricerca + Opzioni) -->
+          <div class="bg-white rounded-2xl border border-gray-200 shadow-2xs p-3 sm:p-3.5 space-y-2.5">
             <div class="flex items-center gap-1.5 flex-wrap">
               ${[
-                { id: "all", label: "Tutti", count: allEntries.length },
+                { id: "all", label: "Tutte", count: totalPlayersCount },
                 { id: "available", label: "Solo Disponibili", count: availCountTotal },
-                ...TournamentManager.CATEGORIES.map(c => ({
-                  id: c,
-                  label: c === "Pre Agonistica U12" ? "Pre Ag. U12" : c,
-                  count: allEntries.filter(e => e.category === c).length
+                ...categoryBlocks.map(b => ({
+                  id: b.cat,
+                  label: b.cat === "Pre Agonistica U12" ? "Pre Ag. U12" : b.cat,
+                  count: `${b.availInCat}/${b.total}`
                 }))
               ].map(chip => {
                 const active = catFilter === chip.id;
                 const cls = active
-                  ? (chip.id === "available" ? "bg-emerald-600 text-white font-bold shadow-xs" : "bg-blue-600 text-white font-bold shadow-xs")
-                  : "bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium";
+                  ? (chip.id === "available" ? "bg-emerald-600 text-white font-bold shadow-2xs" : "bg-blue-600 text-white font-bold shadow-2xs")
+                  : "bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold";
                 return `
-                  <button type="button" onclick="app.setPlannerCategoryFilter('${chip.id}')" class="text-xs px-2.5 py-1.5 rounded-xl transition flex items-center gap-1.5 cursor-pointer ${cls}">
+                  <button type="button" onclick="app.setPlannerCategoryFilter('${chip.id}')" class="text-[11px] px-2.5 py-1 rounded-lg transition flex items-center gap-1.5 cursor-pointer ${cls}">
                     <span>${chip.label}</span>
                     <span class="text-[10px] px-1.5 py-0.2 rounded-full font-bold ${active ? 'bg-white/25 text-white' : 'bg-gray-200 text-gray-700'}">${chip.count}</span>
                   </button>
@@ -1172,111 +1181,156 @@
               }).join('')}
             </div>
 
-            <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-              <div class="relative flex-grow max-w-md">
-                <input type="text" id="planner-search-input" value="${this.escapeHtml(searchQuery)}" placeholder="Cerca atleta per cognome o nome..." class="w-full text-xs sm:text-sm pl-8 pr-7 py-2 border border-gray-300 rounded-xl bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
-                <svg class="w-4 h-4 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <div class="relative flex-grow">
+                <input type="text" id="planner-search-input" value="${this.escapeHtml(searchQuery)}" placeholder="Cerca atleta..." class="w-full text-xs pl-7 pr-7 py-1.5 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                <svg class="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                 ${searchQuery ? `<button type="button" onclick="app.plannerSearchQuery = ''; app.renderAdminPlannerView();" class="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 text-xs font-bold px-1 cursor-pointer">✕</button>` : ''}
               </div>
 
-              <select onchange="app.setPlannerSortMode(this.value)" class="text-xs px-3 py-2 border border-gray-300 rounded-xl bg-white font-semibold text-gray-700 cursor-pointer">
-                <option value="standings" ${sortMode === 'standings' ? 'selected' : ''}>Ordina: Per Classifica</option>
-                <option value="alpha" ${sortMode === 'alpha' ? 'selected' : ''}>Ordina: Alfabetico (A-Z)</option>
-              </select>
+              <div class="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                <select onchange="app.setPlannerSortMode(this.value)" class="text-xs px-2.5 py-1.5 border border-gray-300 rounded-lg bg-white font-semibold text-gray-700 cursor-pointer">
+                  <option value="standings" ${sortMode === 'standings' ? 'selected' : ''}>Per Classifica</option>
+                  <option value="alpha" ${sortMode === 'alpha' ? 'selected' : ''}>Alfabetico (A-Z)</option>
+                </select>
+                <label class="flex items-center gap-1.5 text-[11px] font-semibold text-blue-950 bg-blue-50 border border-blue-200 px-2.5 py-1.5 rounded-lg cursor-pointer whitespace-nowrap">
+                  <input type="checkbox" ${planner.options?.allowTwoMatchesWeekend ? 'checked' : ''} onchange="app.togglePlannerAllowTwoMatches(this.checked)" class="w-3.5 h-3.5 text-blue-600 rounded border-gray-300 cursor-pointer">
+                  <span>Max 2 partite/weekend</span>
+                </label>
+                <button type="button" onclick="app.clearAllPlannerAvailability()" title="Azzera tutte le disponibilità segnate" class="text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2.5 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap">
+                  Azzera
+                </button>
+              </div>
+            </div>
+
+            <div class="text-[10.5px] text-gray-500 flex items-center justify-between flex-wrap gap-1 pt-0.5">
+              <span>Un tap sul giorno = disponibile <strong>14:00–19:00</strong>. Tocca <strong>Orari</strong> solo se serve una fascia diversa.</span>
             </div>
           </div>
 
-          <!-- Lista Atleti -->
-          ${filtered.length === 0 ? `
-            <div class="text-center py-10 text-xs text-gray-500 bg-slate-50 rounded-xl border border-dashed border-gray-200">
+          <!-- SEZIONI DIVISE PER CATEGORIA -->
+          ${shownBlocks.length === 0 ? `
+            <div class="bg-white rounded-2xl border border-dashed border-gray-300 p-8 text-center text-xs text-gray-500">
               Nessun atleta trovato con i filtri attuali.
             </div>
-          ` : `
-            <div class="space-y-2.5">
-              ${filtered.map(entry => {
-                const p = entry.player;
-                const safePid = String(p.id).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-                const { firstName: pFn, lastName: pLn } = this.splitName(p);
-                const nameHtml = pLn
-                  ? `<span class="font-extrabold uppercase text-gray-950">${this.escapeHtml(pLn)}</span> <span class="font-semibold text-gray-700">${this.escapeHtml(pFn)}</span>`
-                  : `<span class="font-bold text-gray-950">${this.escapeHtml(p.name || 'Atleta')}</span>`;
+          ` : shownBlocks.map(block => {
+            const theme = this.getPlannerCategoryTheme(block.cat);
+            const formatInfo = this.getCategoryFormatInfo(block.cat);
+            const isCollapsed = !!collapsedCats[block.cat];
+            const safeCat = String(block.cat).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
-                const activeDays = weekendDays
-                  .map(d => ({ ...d, slot: this.getPlayerAvailabilityForDate(p.id, d.date) }))
-                  .filter(d => !!d.slot);
-                const isAvailable = activeDays.length > 0;
-                const savedNote = planner.availability[p.id]?.note || "";
+            return `
+              <div class="bg-white rounded-2xl border ${theme.border} shadow-2xs overflow-hidden">
+                <!-- Intestazione Categoria -->
+                <button type="button" onclick="app.togglePlannerCategorySection('${safeCat}')" class="w-full ${theme.headerBg} px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-2.5 h-2.5 rounded-full ${theme.dot} flex-shrink-0"></span>
+                    <span class="font-black text-xs sm:text-sm tracking-tight truncate">${this.escapeHtml(block.cat)}</span>
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${theme.badge} whitespace-nowrap">${formatInfo.shortDuration}</span>
+                  </div>
+                  <div class="flex items-center gap-2 flex-shrink-0">
+                    <span class="text-[11px] font-black px-2 py-0.5 rounded-full ${block.availInCat > 0 ? 'bg-yellow-400 text-blue-950' : 'bg-white/15 text-white/80'}">
+                      ${block.availInCat}/${block.total} disp.
+                    </span>
+                    <svg class="w-4 h-4 text-white/70 transition-transform ${isCollapsed ? '-rotate-90' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                  </div>
+                </button>
 
-                return `
-                  <div class="rounded-xl border transition ${isAvailable ? 'border-emerald-300 bg-emerald-50/30 shadow-2xs' : 'border-gray-200 bg-white'} p-3 sm:p-3.5 space-y-2.5">
-                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      <div class="flex items-center gap-2 flex-wrap min-w-0">
-                        <span class="w-6 h-6 rounded-md bg-blue-100 text-blue-950 font-mono font-black text-[10.5px] inline-flex items-center justify-center flex-shrink-0" title="Posizione in classifica">
-                          #${entry.rankPos}
-                        </span>
-                        <span class="text-xs sm:text-sm truncate">${nameHtml}</span>
-                        ${this.getCategoryBadgeMarkup(entry.category)}
-                        <span class="text-[10px] font-mono bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded font-bold">${entry.points} pt • ${entry.played}G</span>
-                      </div>
+                ${isCollapsed ? '' : (block.visible.length === 0 ? `
+                  <div class="p-4 text-center text-xs text-gray-400 italic">Nessun atleta corrisponde alla ricerca in questa categoria.</div>
+                ` : `
+                  <div class="divide-y divide-gray-100">
+                    ${block.visible.map(entry => {
+                      const p = entry.player;
+                      const safePid = String(p.id).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+                      const { firstName: pFn, lastName: pLn } = this.splitName(p);
+                      const nameHtml = pLn
+                        ? `<span class="font-extrabold uppercase text-gray-950">${this.escapeHtml(pLn)}</span> <span class="font-medium text-gray-700">${this.escapeHtml(pFn)}</span>`
+                        : `<span class="font-bold text-gray-950">${this.escapeHtml(p.name || 'Atleta')}</span>`;
 
-                      <!-- Toggle 1-tap giorni weekend -->
-                      <div class="flex items-center gap-1.5 flex-wrap">
-                        ${weekendDays.map(d => {
-                          const slot = this.getPlayerAvailabilityForDate(p.id, d.date);
-                          const on = !!slot;
-                          return `
-                            <button type="button" onclick="app.togglePlayerDayAvailability('${safePid}', '${d.date}')" class="text-xs px-3 py-1.5 rounded-xl font-bold border transition cursor-pointer flex items-center gap-1.5 select-none ${on ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700 shadow-xs' : 'bg-gray-50 hover:bg-blue-50 text-gray-700 border-gray-300'}">
-                              <span>${on ? '✓' : '+'}</span>
-                              <span>${d.shortLabel}</span>
-                              ${on ? `<span class="text-[10px] font-mono bg-white/20 px-1.5 py-0.2 rounded">${slot.start}–${slot.end}</span>` : ''}
-                            </button>
-                          `;
-                        }).join('')}
-                      </div>
-                    </div>
+                      const activeDays = weekendDays
+                        .map(d => ({ ...d, slot: this.getPlayerAvailabilityForDate(p.id, d.date) }))
+                        .filter(d => !!d.slot);
+                      const isAvailable = activeDays.length > 0;
+                      const savedNote = planner.availability[p.id]?.note || "";
+                      const hasCustomWindow = activeDays.some(ad => ad.slot.start !== DEFAULT_START_TIME || ad.slot.end !== DEFAULT_END_TIME);
+                      const isEditing = this.plannerEditingPlayerId === p.id && isAvailable;
 
-                    ${isAvailable ? `
-                      <div class="pt-2 border-t border-emerald-200/70 space-y-2">
-                        ${activeDays.map(ad => `
-                          <div class="flex flex-wrap items-center gap-2 text-xs bg-white/90 rounded-lg px-2.5 py-2 border border-emerald-200/80">
-                            <span class="font-extrabold text-emerald-900 min-w-[78px]">${ad.shortLabel}:</span>
-                            <div class="flex items-center gap-1.5">
-                              <span class="text-[10.5px] text-gray-500 font-semibold">Dalle</span>
-                              <select onchange="app.updatePlayerDayWindow('${safePid}', '${ad.date}', 'start', this.value)" class="text-xs font-mono font-bold px-2 py-1 border border-gray-300 rounded-lg bg-white">
-                                ${timeSlotsStart.map(t => `<option value="${t}" ${ad.slot.start === t ? 'selected' : ''}>${t}</option>`).join('')}
-                              </select>
-                              <span class="text-[10.5px] text-gray-500 font-semibold">alle</span>
-                              <select onchange="app.updatePlayerDayWindow('${safePid}', '${ad.date}', 'end', this.value)" class="text-xs font-mono font-bold px-2 py-1 border border-gray-300 rounded-lg bg-white">
-                                ${timeSlotsEnd.map(t => `<option value="${t}" ${ad.slot.end === t ? 'selected' : ''}>${t}</option>`).join('')}
-                              </select>
+                      return `
+                        <div class="transition ${isAvailable ? 'bg-emerald-50/40' : 'hover:bg-slate-50/70'}">
+                          <!-- Riga singola compatta -->
+                          <div class="px-3 py-2 flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
+                            <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                              <span class="w-5 h-5 rounded bg-slate-100 text-slate-700 font-mono font-black text-[10px] inline-flex items-center justify-center flex-shrink-0">#${entry.rankPos}</span>
+                              <span class="text-xs sm:text-[13px] truncate">${nameHtml}</span>
+                              <span class="text-[10px] font-mono text-gray-400 font-semibold flex-shrink-0">${entry.points}pt</span>
+                              ${savedNote ? `<span title="${this.escapeHtml(savedNote)}" class="text-[10px] bg-amber-100 text-amber-900 px-1.5 py-0.2 rounded font-bold flex-shrink-0">📝</span>` : ''}
                             </div>
-                            <div class="flex items-center gap-1 ml-auto flex-wrap">
-                              <button type="button" onclick="app.applyPlayerDayPreset('${safePid}', '${ad.date}', '09:00', '13:00')" class="text-[10px] font-bold px-2 py-0.5 rounded-md border ${ad.slot.start === '09:00' && ad.slot.end === '13:00' ? 'bg-blue-600 text-white border-blue-700' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'} cursor-pointer">Mattina</button>
-                              <button type="button" onclick="app.applyPlayerDayPreset('${safePid}', '${ad.date}', '14:00', '19:00')" class="text-[10px] font-bold px-2 py-0.5 rounded-md border ${ad.slot.start === '14:00' && ad.slot.end === '19:00' ? 'bg-blue-600 text-white border-blue-700' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'} cursor-pointer">Pomeriggio</button>
-                              <button type="button" onclick="app.applyPlayerDayPreset('${safePid}', '${ad.date}', '09:00', '19:00')" class="text-[10px] font-bold px-2 py-0.5 rounded-md border ${ad.slot.start === '09:00' && ad.slot.end === '19:00' ? 'bg-blue-600 text-white border-blue-700' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'} cursor-pointer">Tutto</button>
+
+                            <div class="flex items-center gap-1 flex-shrink-0">
+                              ${weekendDays.map(d => {
+                                const slot = this.getPlayerAvailabilityForDate(p.id, d.date);
+                                const on = !!slot;
+                                const isCustom = on && (slot.start !== DEFAULT_START_TIME || slot.end !== DEFAULT_END_TIME);
+                                const shortTime = isCustom ? ` ${slot.start.replace(':00','')}-${slot.end.replace(':00','')}` : '';
+                                const dayBtnText = d.titleLabel.slice(0, 3);
+                                return `
+                                  <button type="button" onclick="app.togglePlayerDayAvailability('${safePid}', '${d.date}')" title="${on ? `Disponibile ${d.fullLabel} (${slot.start}–${slot.end}). Clicca per togliere.` : `Segna disponibile ${d.fullLabel} (14:00–19:00)`}" class="text-[11px] px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer inline-flex items-center gap-1 select-none ${on ? (isCustom ? 'bg-blue-600 hover:bg-blue-700 text-white border-blue-700' : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700') : 'bg-white hover:bg-blue-50 text-gray-600 border-gray-300'}">
+                                    <span>${on ? '✓' : ''}${dayBtnText}</span>
+                                    ${shortTime ? `<span class="text-[9.5px] font-mono bg-white/20 px-1 rounded">${shortTime}</span>` : ''}
+                                  </button>
+                                `;
+                              }).join('')}
+
+                              ${isAvailable ? `
+                                <button type="button" onclick="app.togglePlannerPlayerEditor('${safePid}')" title="Personalizza orari o aggiungi una nota" class="text-[10.5px] px-2 py-1 rounded-lg font-bold border transition cursor-pointer inline-flex items-center gap-1 ${isEditing ? 'bg-slate-900 text-yellow-300 border-slate-900' : (hasCustomWindow || savedNote ? 'bg-blue-50 text-blue-800 border-blue-300 hover:bg-blue-100' : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-100 hover:text-gray-800')}">
+                                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                                  <span class="hidden sm:inline">${isEditing ? 'Chiudi' : 'Orari'}</span>
+                                </button>
+                              ` : ''}
                             </div>
                           </div>
-                        `).join('')}
 
-                        <div class="flex items-center gap-2">
-                          <input type="text" value="${this.escapeHtml(savedNote)}" onchange="app.updatePlayerAvailabilityNote('${safePid}', this.value)" placeholder="Nota preferenza facoltativa (es. meglio dopo le 16:30)..." class="w-full text-[11px] px-2.5 py-1.5 border border-gray-200 rounded-lg bg-white focus:ring-1 focus:ring-blue-500 focus:outline-none">
+                          <!-- Pannello Orari Personalizzati (aperto SOLO su richiesta per questo giocatore) -->
+                          ${isEditing ? `
+                            <div class="px-3 pb-2.5 pt-1 bg-blue-50/50 border-t border-blue-100 space-y-1.5">
+                              ${activeDays.map(ad => `
+                                <div class="flex flex-wrap items-center gap-1.5 text-[11px] bg-white rounded-lg px-2.5 py-1.5 border border-blue-200/80">
+                                  <span class="font-extrabold text-blue-950 min-w-[68px]">${ad.shortLabel}:</span>
+                                  <select onchange="app.updatePlayerDayWindow('${safePid}', '${ad.date}', 'start', this.value)" class="text-[11px] font-mono font-bold px-1.5 py-0.5 border border-gray-300 rounded bg-white">
+                                    ${timeSlotsStart.map(t => `<option value="${t}" ${ad.slot.start === t ? 'selected' : ''}>${t}</option>`).join('')}
+                                  </select>
+                                  <span class="text-gray-400">–</span>
+                                  <select onchange="app.updatePlayerDayWindow('${safePid}', '${ad.date}', 'end', this.value)" class="text-[11px] font-mono font-bold px-1.5 py-0.5 border border-gray-300 rounded bg-white">
+                                    ${timeSlotsEnd.map(t => `<option value="${t}" ${ad.slot.end === t ? 'selected' : ''}>${t}</option>`).join('')}
+                                  </select>
+                                  <div class="flex items-center gap-1 ml-auto">
+                                    <button type="button" onclick="app.applyPlayerDayPreset('${safePid}', '${ad.date}', '09:00', '13:00')" class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${ad.slot.start === '09:00' && ad.slot.end === '13:00' ? 'bg-blue-600 text-white border-blue-700' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'} cursor-pointer">Matt</button>
+                                    <button type="button" onclick="app.applyPlayerDayPreset('${safePid}', '${ad.date}', '14:00', '19:00')" class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${ad.slot.start === '14:00' && ad.slot.end === '19:00' ? 'bg-blue-600 text-white border-blue-700' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'} cursor-pointer">Pom</button>
+                                    <button type="button" onclick="app.applyPlayerDayPreset('${safePid}', '${ad.date}', '09:00', '19:00')" class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${ad.slot.start === '09:00' && ad.slot.end === '19:00' ? 'bg-blue-600 text-white border-blue-700' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'} cursor-pointer">Tutto</button>
+                                  </div>
+                                </div>
+                              `).join('')}
+                              <input type="text" value="${this.escapeHtml(savedNote)}" onchange="app.updatePlayerAvailabilityNote('${safePid}', this.value)" placeholder="Nota preferenza facoltativa (es. dopo le 16:30)..." class="w-full text-[11px] px-2.5 py-1 border border-blue-200 rounded-lg bg-white focus:ring-1 focus:ring-blue-500 focus:outline-none">
+                            </div>
+                          ` : ''}
                         </div>
-                      </div>
-                    ` : ''}
+                      `;
+                    }).join('')}
                   </div>
-                `;
-              }).join('')}
-            </div>
-          `}
+                `)}
+              </div>
+            `;
+          }).join('')}
 
-          <!-- Barra inferiore fissa per lanciare subito la generazione -->
-          <div class="pt-3 border-t border-gray-100 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <!-- Barra Azione Finale Compatta -->
+          <div class="bg-white rounded-2xl border border-gray-200 shadow-2xs p-3.5 flex flex-col sm:flex-row items-center justify-between gap-2.5">
             <span class="text-xs text-gray-600">
-              Selezionati <strong>${availCountTotal}</strong> atleti disponibili (se non modifichi l'orario vale <strong>14:00 – 19:00</strong>).
+              Totale selezionati: <strong>${availCountTotal}</strong> atleti disponibili.
             </span>
             <button type="button" onclick="app.generateAutomaticWeekendDraft()" class="w-full sm:w-auto bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black text-xs sm:text-sm px-5 py-2.5 rounded-xl shadow transition cursor-pointer flex items-center justify-center gap-1.5">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-              <span>Genera Bozza Partite (${availCountTotal} disp.)</span>
+              <span>Genera Bozza Partite (${availCountTotal})</span>
             </button>
           </div>
         </div>
@@ -1296,21 +1350,21 @@
       if (drafts.length === 0) {
         return `
           <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-8 text-center space-y-4">
-            <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
-              <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            <div class="w-12 h-12 mx-auto rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
             </div>
             <div>
-              <h3 class="text-base sm:text-lg font-extrabold text-gray-900">Nessuna bozza generata</h3>
-              <p class="text-xs sm:text-sm text-gray-500 max-w-md mx-auto mt-1">
-                Segna prima gli atleti disponibili nella scheda <strong>"1. Segna Disponibilità"</strong> e poi clicca <strong>"Genera Bozza"</strong> per creare gli accoppiamenti di pari livello.
+              <h3 class="text-base font-extrabold text-gray-900">Nessuna bozza generata</h3>
+              <p class="text-xs text-gray-500 max-w-md mx-auto mt-1">
+                Segna gli atleti disponibili nella scheda <strong>"1. Disponibilità"</strong> e clicca <strong>"Genera Bozza"</strong>.
               </p>
             </div>
             <div class="flex items-center justify-center gap-2 flex-wrap">
-              <button type="button" onclick="app.setPlannerSubTab('availability')" class="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow transition cursor-pointer">
+              <button type="button" onclick="app.setPlannerSubTab('availability')" class="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-4 py-2 rounded-xl shadow transition cursor-pointer">
                 ← Vai alle Disponibilità
               </button>
-              <button type="button" onclick="app.addManualDraftMatch()" class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold text-xs px-4 py-2.5 rounded-xl transition cursor-pointer">
-                + Aggiungi Partita Manuale in Bozza
+              <button type="button" onclick="app.addManualDraftMatch()" class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold text-xs px-4 py-2 rounded-xl transition cursor-pointer">
+                + Aggiungi Partita Manuale
               </button>
             </div>
           </div>
@@ -1319,176 +1373,168 @@
 
       return `
         <div class="space-y-4">
-          <!-- Barra Stato Supervisione -->
-          <div class="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div class="space-y-1">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="bg-amber-400 text-slate-950 text-[10px] font-black uppercase px-2 py-0.5 rounded-full">Bozza Privata — Non Ancora Pubblicata</span>
-                <span class="text-xs font-bold text-slate-800">${drafts.length} ${drafts.length === 1 ? 'partita' : 'partite'}</span>
-                <span class="text-xs font-bold ${missingCourtsCount === 0 ? 'text-emerald-700' : 'text-amber-800'}">• ${assignedCourtsCount}/${drafts.length} campi scelti</span>
-                ${conflictCount > 0 ? `<span class="text-xs font-black text-rose-700 bg-rose-100 px-2 py-0.5 rounded-full border border-rose-300">⚠️ ${conflictCount} ${conflictCount === 1 ? 'conflitto' : 'conflitti'}</span>` : `<span class="text-xs font-bold text-emerald-700">• 0 conflitti ✓</span>`}
-              </div>
-              <p class="text-xs text-amber-950/80">
-                Controlla gli accoppiamenti, assegna i <strong>Campi (0–7)</strong> qui sotto e clicca <strong>Pubblica nel Calendario Ufficiale</strong> quando è tutto ok.
-              </p>
+          <!-- Barra Stato Supervisione Compatta -->
+          <div class="bg-amber-50 border-2 border-amber-300 rounded-2xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div class="flex items-center gap-2 flex-wrap text-xs">
+              <span class="bg-amber-400 text-slate-950 text-[10px] font-black uppercase px-2 py-0.5 rounded-full">Bozza Privata</span>
+              <span class="font-bold text-slate-800">${drafts.length} ${drafts.length === 1 ? 'partita' : 'partite'}</span>
+              <span class="font-bold ${missingCourtsCount === 0 ? 'text-emerald-700' : 'text-amber-800'}">• ${assignedCourtsCount}/${drafts.length} campi</span>
+              ${conflictCount > 0 ? `<span class="font-black text-rose-700 bg-rose-100 px-2 py-0.5 rounded-full border border-rose-300">⚠️ ${conflictCount} ${conflictCount === 1 ? 'conflitto' : 'conflitti'}</span>` : `<span class="font-bold text-emerald-700">• 0 conflitti ✓</span>`}
             </div>
 
-            <div class="flex items-center gap-2 flex-wrap">
-              <button type="button" onclick="app.generateAutomaticWeekendDraft()" class="text-xs font-bold bg-white hover:bg-gray-100 text-gray-800 border border-gray-300 px-3 py-2 rounded-xl transition cursor-pointer">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button type="button" onclick="app.generateAutomaticWeekendDraft()" class="text-xs font-bold bg-white hover:bg-gray-100 text-gray-800 border border-gray-300 px-2.5 py-1.5 rounded-lg transition cursor-pointer">
                 🔄 Rigenera
               </button>
-              <button type="button" onclick="app.addManualDraftMatch()" class="text-xs font-bold bg-white hover:bg-blue-50 text-blue-800 border border-blue-200 px-3 py-2 rounded-xl transition cursor-pointer">
-                + Aggiungi riga
-              </button>
-              <button type="button" onclick="app.clearDraftMatches()" class="text-xs font-bold bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 px-3 py-2 rounded-xl transition cursor-pointer">
+              <button type="button" onclick="app.clearDraftMatches()" class="text-xs font-bold bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-1.5 rounded-lg transition cursor-pointer">
                 Svuota
               </button>
-              <button type="button" onclick="app.publishDraftMatchesToCalendar()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-md transition cursor-pointer flex items-center gap-1.5">
+              <button type="button" onclick="app.publishDraftMatchesToCalendar()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs px-4 py-2 rounded-xl shadow transition cursor-pointer flex items-center gap-1.5">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
-                <span>Pubblica nel Calendario (${drafts.length})</span>
+                <span>Pubblica (${drafts.length})</span>
               </button>
             </div>
           </div>
 
-          <!-- Elenco Card Partite in Bozza -->
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-            ${drafts.map((d, idx) => {
-              const safeId = String(d.id).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-              const catPlayers = this.getPlayersForCategorySorted(d.category);
-              const dConflicts = conflicts[d.id] || [];
-              const hasConflict = dConflicts.length > 0;
-              const timeRange = this.formatMatchTimeRange(`${d.date}T${d.time}`, d.category);
-              const formatInfo = this.getCategoryFormatInfo(d.category);
+          <!-- Bozze Raggruppate per Categoria -->
+          ${TournamentManager.CATEGORIES.map(cat => {
+            const catDrafts = drafts.filter(d => d.category === cat);
+            const catUnmatched = unmatched.filter(u => u.category === cat);
+            if (catDrafts.length === 0 && catUnmatched.length === 0) return "";
 
-              // Badge equilibrio livello
-              let levelBadge = "";
-              if (d.levelDiff !== null && d.levelDiff !== undefined) {
-                if (d.levelDiff <= 2) {
-                  levelBadge = `<span class="text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full">Ottimo pari livello (#${d.rank1} vs #${d.rank2})</span>`;
-                } else if (d.levelDiff <= 4) {
-                  levelBadge = `<span class="text-[10px] font-bold bg-blue-100 text-blue-900 border border-blue-200 px-2 py-0.5 rounded-full">Buon livello (#${d.rank1} vs #${d.rank2})</span>`;
-                } else {
-                  levelBadge = `<span class="text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200 px-2 py-0.5 rounded-full">Incastro orario (#${d.rank1} vs #${d.rank2})</span>`;
-                }
-              }
+            const theme = this.getPlannerCategoryTheme(cat);
+            const formatInfo = this.getCategoryFormatInfo(cat);
+            const catCourtsDone = catDrafts.filter(d => !!d.court).length;
+            const catPlayers = this.getPlayersForCategorySorted(cat);
+            const safeCat = String(cat).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
-              const meetingBadge = d.previousMeetings > 0
-                ? `<span class="text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-300 px-2 py-0.5 rounded-full">Rivincita (${d.previousMeetings}x)</span>`
-                : `<span class="text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded-full">Nuova sfida</span>`;
-
-              const p1Note = planner.availability[d.player1Id]?.note || "";
-              const p2Note = planner.availability[d.player2Id]?.note || "";
-
-              return `
-                <div class="bg-white rounded-2xl border-2 ${hasConflict ? 'border-rose-400 ring-2 ring-rose-200' : (!d.court ? 'border-amber-300' : 'border-emerald-300')} shadow-sm p-4 space-y-3">
-                  <div class="flex items-center justify-between gap-2 flex-wrap">
-                    <div class="flex items-center gap-1.5 flex-wrap">
-                      <span class="text-[10px] font-mono font-black bg-slate-900 text-yellow-300 px-2 py-0.5 rounded-md">#${idx + 1}</span>
-                      <select onchange="app.updateDraftMatchField('${safeId}', 'category', this.value)" title="Categoria incontro" class="text-[11px] font-bold px-2 py-0.5 rounded-md border border-blue-200 bg-blue-50 text-blue-950 cursor-pointer">
-                        ${TournamentManager.CATEGORIES.map(c => `<option value="${c}" ${d.category === c ? 'selected' : ''}>${c}</option>`).join('')}
-                      </select>
-                      <span class="text-[10px] font-bold text-gray-500">${formatInfo.shortDuration}</span>
-                      ${levelBadge}
-                      ${meetingBadge}
-                    </div>
-                    <button type="button" onclick="app.removeDraftMatch('${safeId}')" title="Rimuovi dalla bozza" class="text-rose-500 hover:text-rose-700 hover:bg-rose-50 p-1 rounded-lg transition cursor-pointer text-xs font-black">
-                      ✕
-                    </button>
+            return `
+              <div class="bg-white rounded-2xl border ${theme.border} shadow-2xs overflow-hidden">
+                <div class="${theme.headerBg} px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full ${theme.dot}"></span>
+                    <span class="font-black text-xs sm:text-sm">${this.escapeHtml(cat)}</span>
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${theme.badge}">${formatInfo.shortDuration}</span>
+                    <span class="text-[11px] font-bold text-yellow-300">• ${catDrafts.length} ${catDrafts.length === 1 ? 'partita' : 'partite'} (${catCourtsDone}/${catDrafts.length} campi)</span>
                   </div>
-
-                  ${hasConflict ? `
-                    <div class="bg-rose-50 border border-rose-300 text-rose-800 rounded-xl px-3 py-2 text-[11px] font-bold space-y-0.5">
-                      ${dConflicts.map(msg => `<div>⚠️ ${this.escapeHtml(msg)}</div>`).join('')}
-                    </div>
-                  ` : ''}
-
-                  <!-- Giocatori (modificabili in supervisione) -->
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div>
-                      <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Giocatore 1 ${d.rank1 ? `(#${d.rank1})` : ''}</label>
-                      <select onchange="app.updateDraftMatchField('${safeId}', 'player1Id', this.value)" class="w-full text-xs px-2.5 py-2 border border-gray-300 rounded-xl bg-slate-50 font-bold text-gray-900 focus:bg-white focus:ring-2 focus:ring-blue-500">
-                        <option value="">-- Seleziona --</option>
-                        ${catPlayers.map(p => `<option value="${p.id}" ${d.player1Id === p.id ? 'selected' : ''}>${this.escapeHtml(this.formatAthleteName(p, 'lastUpperFirst'))} (${p.ranking || 'NC'})</option>`).join('')}
-                      </select>
-                      ${p1Note ? `<div class="text-[10px] text-amber-800 mt-0.5 italic">📝 ${this.escapeHtml(p1Note)}</div>` : ''}
-                    </div>
-                    <div>
-                      <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Giocatore 2 ${d.rank2 ? `(#${d.rank2})` : ''}</label>
-                      <select onchange="app.updateDraftMatchField('${safeId}', 'player2Id', this.value)" class="w-full text-xs px-2.5 py-2 border border-gray-300 rounded-xl bg-slate-50 font-bold text-gray-900 focus:bg-white focus:ring-2 focus:ring-blue-500">
-                        <option value="">-- Seleziona --</option>
-                        ${catPlayers.map(p => `<option value="${p.id}" ${d.player2Id === p.id ? 'selected' : ''}>${this.escapeHtml(this.formatAthleteName(p, 'lastUpperFirst'))} (${p.ranking || 'NC'})</option>`).join('')}
-                      </select>
-                      ${p2Note ? `<div class="text-[10px] text-amber-800 mt-0.5 italic">📝 ${this.escapeHtml(p2Note)}</div>` : ''}
-                    </div>
-                  </div>
-
-                  <!-- Giorno, Orario e Scelta Campo (A2) -->
-                  <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-2 border-t border-gray-100">
-                    <div class="sm:col-span-4">
-                      <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Giorno</label>
-                      <select onchange="app.updateDraftMatchField('${safeId}', 'date', this.value)" class="w-full text-xs px-2.5 py-2 border border-gray-300 rounded-xl bg-white font-semibold">
-                        ${weekendDays.map(wd => `<option value="${wd.date}" ${d.date === wd.date ? 'selected' : ''}>${wd.fullLabel}</option>`).join('')}
-                        ${!weekendDays.some(wd => wd.date === d.date) && d.date ? `<option value="${d.date}" selected>${this.formatDate(d.date)}</option>` : ''}
-                      </select>
-                    </div>
-
-                    <div class="sm:col-span-3">
-                      <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Orario ${timeRange ? `(${timeRange.end})` : ''}</label>
-                      <select onchange="app.updateDraftMatchField('${safeId}', 'time', this.value)" class="w-full text-xs font-mono font-bold px-2.5 py-2 border border-gray-300 rounded-xl bg-white">
-                        ${timeSlots.map(t => `<option value="${t}" ${d.time === t ? 'selected' : ''}>${t}</option>`).join('')}
-                      </select>
-                    </div>
-
-                    <div class="sm:col-span-5">
-                      <label class="block text-[10px] font-bold uppercase mb-1 ${!d.court ? 'text-amber-700' : 'text-emerald-700'}">Campo ${!d.court ? '(Da scegliere)' : '✓'}</label>
-                      <select onchange="app.updateDraftMatchField('${safeId}', 'court', this.value)" class="w-full text-xs px-2.5 py-2 border-2 rounded-xl font-bold focus:ring-2 focus:ring-blue-500 ${!d.court ? 'border-amber-400 bg-amber-50 text-amber-950' : 'border-emerald-300 bg-emerald-50/50 text-emerald-950'}">
-                        <option value="">— Scegli Campo —</option>
-                        ${courtsList.map(c => `<option value="${c.name}" ${d.court === c.name ? 'selected' : ''}>${c.name}</option>`).join('')}
-                      </select>
-                    </div>
-                  </div>
+                  <button type="button" onclick="app.addManualDraftMatch('${safeCat}')" class="text-[10.5px] font-black bg-white/15 hover:bg-white/25 text-white px-2.5 py-1 rounded-lg border border-white/20 transition cursor-pointer">
+                    + Aggiungi partita
+                  </button>
                 </div>
-              `;
-            }).join('')}
-          </div>
 
-          <!-- Atleti Disponibili Rimasti Fuori -->
-          ${unmatched.length > 0 ? `
-            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5">
-              <div class="flex items-center justify-between flex-wrap gap-2">
-                <h4 class="text-xs sm:text-sm font-black text-slate-900">
-                  Atleti disponibili rimasti senza abbinamento (${unmatched.length})
-                </h4>
-                <span class="text-[11px] text-slate-500">Puoi comunque aggiungerli a mano in bozza</span>
-              </div>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                ${unmatched.map(u => {
-                  const p = this.tournamentManager.getPlayer(u.playerId);
-                  if (!p) return "";
-                  const safePid = String(p.id).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-                  const safeCat = String(u.category).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-                  return `
-                    <div class="bg-white border border-gray-200 rounded-xl p-3 flex items-center justify-between gap-2 text-xs">
-                      <div class="min-w-0">
-                        <div class="font-bold text-gray-900 truncate">${this.escapeHtml(this.formatAthleteName(p, 'lastUpperFirst'))}</div>
-                        <div class="text-[10.5px] text-gray-500">${this.escapeHtml(u.category)} • ${this.escapeHtml(u.reason)}</div>
-                      </div>
-                      <button type="button" onclick="app.addManualDraftMatch('${safeCat}', '${safePid}')" class="text-[11px] font-bold bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 px-2.5 py-1 rounded-lg transition cursor-pointer whitespace-nowrap">
-                        + Inserisci
-                      </button>
+                ${catDrafts.length > 0 ? `
+                  <div class="divide-y divide-gray-100">
+                    ${catDrafts.map((d, idx) => {
+                      const safeId = String(d.id).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+                      const dConflicts = conflicts[d.id] || [];
+                      const hasConflict = dConflicts.length > 0;
+                      const timeRange = this.formatMatchTimeRange(`${d.date}T${d.time}`, d.category);
+                      const p1Note = planner.availability[d.player1Id]?.note || "";
+                      const p2Note = planner.availability[d.player2Id]?.note || "";
+
+                      let levelBadge = "";
+                      if (d.levelDiff !== null && d.levelDiff !== undefined) {
+                        if (d.levelDiff <= 2) {
+                          levelBadge = `<span class="text-[10px] font-black bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded">Pari livello #${d.rank1} vs #${d.rank2}</span>`;
+                        } else if (d.levelDiff <= 4) {
+                          levelBadge = `<span class="text-[10px] font-bold bg-blue-100 text-blue-900 px-1.5 py-0.2 rounded">#${d.rank1} vs #${d.rank2}</span>`;
+                        } else {
+                          levelBadge = `<span class="text-[10px] font-bold bg-amber-100 text-amber-900 px-1.5 py-0.2 rounded">Incastro #${d.rank1} vs #${d.rank2}</span>`;
+                        }
+                      }
+                      const meetingBadge = d.previousMeetings > 0
+                        ? `<span class="text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-200 px-1.5 py-0.2 rounded">Rivincita ${d.previousMeetings}x</span>`
+                        : `<span class="text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200 px-1.5 py-0.2 rounded">Nuova</span>`;
+
+                      return `
+                        <div class="p-3 space-y-2 ${hasConflict ? 'bg-rose-50/50' : (!d.court ? 'bg-amber-50/20' : '')}">
+                          <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                              <span class="text-[10px] font-mono font-black bg-slate-200 text-slate-800 px-1.5 py-0.2 rounded">${idx + 1}</span>
+                              ${levelBadge}
+                              ${meetingBadge}
+                              ${timeRange ? `<span class="text-[10px] font-mono font-bold text-blue-900 bg-blue-50 px-1.5 py-0.2 rounded">${timeRange.range}</span>` : ''}
+                            </div>
+                            <button type="button" onclick="app.removeDraftMatch('${safeId}')" title="Rimuovi dalla bozza" class="text-rose-500 hover:text-rose-700 hover:bg-rose-100 px-1.5 py-0.5 rounded text-xs font-black cursor-pointer">✕</button>
+                          </div>
+
+                          ${hasConflict ? `
+                            <div class="bg-rose-100/80 border border-rose-300 text-rose-900 rounded-lg px-2.5 py-1.5 text-[11px] font-bold">
+                              ${dConflicts.map(msg => `⚠️ ${this.escapeHtml(msg)}`).join(' • ')}
+                            </div>
+                          ` : ''}
+
+                          <div class="grid grid-cols-1 lg:grid-cols-12 gap-2 items-center">
+                            <div class="lg:col-span-3">
+                              <select onchange="app.updateDraftMatchField('${safeId}', 'player1Id', this.value)" class="w-full text-xs px-2 py-1.5 border border-gray-300 rounded-lg bg-white font-bold text-gray-900">
+                                <option value="">-- Giocatore 1 --</option>
+                                ${catPlayers.map(p => `<option value="${p.id}" ${d.player1Id === p.id ? 'selected' : ''}>${this.escapeHtml(this.formatAthleteName(p, 'lastUpperFirst'))}</option>`).join('')}
+                              </select>
+                              ${p1Note ? `<div class="text-[10px] text-amber-800 mt-0.5 truncate">📝 ${this.escapeHtml(p1Note)}</div>` : ''}
+                            </div>
+
+                            <div class="lg:col-span-3">
+                              <select onchange="app.updateDraftMatchField('${safeId}', 'player2Id', this.value)" class="w-full text-xs px-2 py-1.5 border border-gray-300 rounded-lg bg-white font-bold text-gray-900">
+                                <option value="">-- Giocatore 2 --</option>
+                                ${catPlayers.map(p => `<option value="${p.id}" ${d.player2Id === p.id ? 'selected' : ''}>${this.escapeHtml(this.formatAthleteName(p, 'lastUpperFirst'))}</option>`).join('')}
+                              </select>
+                              ${p2Note ? `<div class="text-[10px] text-amber-800 mt-0.5 truncate">📝 ${this.escapeHtml(p2Note)}</div>` : ''}
+                            </div>
+
+                            <div class="grid grid-cols-12 gap-1.5 lg:col-span-6">
+                              <div class="col-span-5">
+                                <select onchange="app.updateDraftMatchField('${safeId}', 'date', this.value)" class="w-full text-xs px-2 py-1.5 border border-gray-300 rounded-lg bg-white font-semibold">
+                                  ${weekendDays.map(wd => `<option value="${wd.date}" ${d.date === wd.date ? 'selected' : ''}>${wd.shortLabel}</option>`).join('')}
+                                  ${!weekendDays.some(wd => wd.date === d.date) && d.date ? `<option value="${d.date}" selected>${this.formatDate(d.date)}</option>` : ''}
+                                </select>
+                              </div>
+                              <div class="col-span-3">
+                                <select onchange="app.updateDraftMatchField('${safeId}', 'time', this.value)" class="w-full text-xs font-mono font-bold px-1.5 py-1.5 border border-gray-300 rounded-lg bg-white">
+                                  ${timeSlots.map(t => `<option value="${t}" ${d.time === t ? 'selected' : ''}>${t}</option>`).join('')}
+                                </select>
+                              </div>
+                              <div class="col-span-4">
+                                <select onchange="app.updateDraftMatchField('${safeId}', 'court', this.value)" class="w-full text-xs px-2 py-1.5 border-2 rounded-lg font-bold ${!d.court ? 'border-amber-400 bg-amber-50 text-amber-950' : 'border-emerald-300 bg-emerald-50/60 text-emerald-950'}">
+                                  <option value="">Campo…</option>
+                                  ${courtsList.map(c => `<option value="${c.name}" ${d.court === c.name ? 'selected' : ''}>${c.label} (${c.surface.includes('Greenset') ? 'GS' : 'Terra'})</option>`).join('')}
+                                </select>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : ''}
+
+                ${catUnmatched.length > 0 ? `
+                  <div class="bg-slate-50 border-t border-gray-200 px-3 py-2 flex items-center justify-between flex-wrap gap-2 text-xs">
+                    <span class="font-bold text-slate-700">Rimasti fuori in ${this.escapeHtml(cat)}:</span>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      ${catUnmatched.map(u => {
+                        const p = this.tournamentManager.getPlayer(u.playerId);
+                        if (!p) return "";
+                        const safePid = String(p.id).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+                        return `
+                          <button type="button" onclick="app.addManualDraftMatch('${safeCat}', '${safePid}')" title="${this.escapeHtml(u.reason)} — Clicca per creare una partita in bozza" class="inline-flex items-center gap-1 bg-white hover:bg-blue-50 text-gray-800 border border-gray-300 hover:border-blue-400 px-2 py-0.5 rounded-lg text-[11px] font-semibold transition cursor-pointer">
+                            <span>${this.escapeHtml(this.formatAthleteName(p, 'lastUpperFirst'))}</span>
+                            <span class="text-blue-700 font-black">+</span>
+                          </button>
+                        `;
+                      }).join('')}
                     </div>
-                  `;
-                }).join('')}
+                  </div>
+                ` : ''}
               </div>
-            </div>
-          ` : ''}
+            `;
+          }).join('')}
 
-          <!-- Pulsante Pubblica in fondo -->
-          <div class="bg-white rounded-2xl border border-emerald-200 shadow-sm p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div class="text-xs text-gray-700">
-              Tutto verificato? Cliccando <strong>Pubblica</strong> le <strong>${drafts.length}</strong> partite entreranno subito nel Calendario Ufficiale per tutti gli utenti.
-            </div>
-            <button type="button" onclick="app.publishDraftMatchesToCalendar()" class="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm px-6 py-3 rounded-xl shadow-md transition cursor-pointer flex items-center justify-center gap-2">
+          <!-- Pubblica in fondo -->
+          <div class="bg-white rounded-2xl border border-emerald-200 shadow-2xs p-3.5 flex flex-col sm:flex-row items-center justify-between gap-2.5">
+            <span class="text-xs text-gray-700">
+              Confermi le <strong>${drafts.length}</strong> partite? Diventeranno visibili subito nel Calendario Ufficiale.
+            </span>
+            <button type="button" onclick="app.publishDraftMatchesToCalendar()" class="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm px-5 py-2.5 rounded-xl shadow transition cursor-pointer flex items-center justify-center gap-1.5">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
               <span>Pubblica nel Calendario Ufficiale</span>
             </button>

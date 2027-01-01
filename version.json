@@ -1,6 +1,6 @@
 {
-  "version": "1.5.6",
-  "buildTime": 1798827000000,
-  "releasedAt": "2027-01-01T19:10:00+01:00",
-  "notes": "Nuova sezione Admin 'Disponibilità & Genera': raccolta disponibilità rapide (default 14:00-19:00), generazione automatica partite di pari livello con rivincite permesse, supervisione con scelta campi e controllo conflitti, pubblicazione 1-click"
+  "version": "1.5.7",
+  "buildTime": 1798827900000,
+  "releasedAt": "2027-01-01T19:16:00+01:00",
+  "notes": "Pianifica compatto diviso per categorie (Pre Agonistica U12, Pre Agonistica, SAT): righe snelle a 1 tap, orari personalizzati a scomparsa su richiesta, supervisione raggruppata per categoria"
 }
