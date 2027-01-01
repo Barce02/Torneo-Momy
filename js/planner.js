@@ -755,33 +755,57 @@
       return COURT_STRUCTURES.find(s => s.keys.includes(key)) || null;
     }
 
-    isStructureHeatedAtSlot(dateStr, courtName, slotMin, freeCourtSlotsByDate, activeCourtSlotsByDate, hasConfiguredFreeCourts) {
+    getSlotHeatingInfo(dateStr, courtName, slotMin, freeCourtSlotsByDate, activeCourtSlotsByDate, hasConfiguredFreeCourts) {
       const structure = this.getCourtStructure(courtName);
-      if (!structure) return false;
+      if (!structure) return { level: 0, confirmedSiblings: 0, hasAdjacentConfirmed: false, structureSize: 1 };
       const myKey = this.getCourtGridKey(courtName);
+      const myIdx = structure.keys.indexOf(myKey);
       const courtsList = this.getCourtsList();
+
+      let confirmedSiblings = 0;
+      let unmarkedSiblings = 0;
+      let hasAdjacentConfirmed = false;
 
       for (let i = 0; i < structure.keys.length; i++) {
         const sibKey = structure.keys[i];
         if (sibKey === myKey) continue;
         const sibCourt = courtsList.find(c => this.getCourtGridKey(c.name) === sibKey);
         if (!sibCourt) continue;
+        const isAdjacent = myIdx !== -1 && Math.abs(i - myIdx) === 1;
 
-        // 1. Un campo fratello ha già una partita del torneo (pubblicata o bozza appena piazzata) -> riscaldamento ACCESO
+        // 1. Un campo fratello ha già una partita del torneo (pubblicata o bozza appena piazzata) -> riscaldamento CONFERMATO
         const activeSet = activeCourtSlotsByDate[dateStr]?.[sibCourt.name];
         if (activeSet && activeSet.has(slotMin)) {
-          return true;
+          confirmedSiblings++;
+          if (isAdjacent) hasAdjacentConfirmed = true;
+          continue;
         }
 
-        // 2. Nella griglia Wansport compilata, il campo fratello NON è libero in quella mezz'ora -> occupato su Wansport -> riscaldamento ACCESO
+        // 2. Nella griglia Wansport compilata, controlliamo il campo fratello
         if (hasConfiguredFreeCourts) {
           const sibFreeSet = freeCourtSlotsByDate[dateStr]?.[sibCourt.name];
-          if (!sibFreeSet || !sibFreeSet.has(slotMin)) {
-            return true;
+          const wasConfigured = freeCourtSlotsByDate._configuredByDate?.[dateStr]?.has(sibCourt.name)
+            || (sibFreeSet && sibFreeSet.size > 0);
+          if (wasConfigured) {
+            // Il campo fratello ha fasce libere segnate in questa giornata: se NON è libero in questa mezz'ora, è una prenotazione Wansport CONFERMATA!
+            if (!sibFreeSet || !sibFreeSet.has(slotMin)) {
+              confirmedSiblings++;
+              if (isAdjacent) hasAdjacentConfirmed = true;
+            }
+          } else {
+            // Campo fratello senza nessuna fascia libera segnata (potrebbe essere tutto pieno oppure non compilato dall'admin)
+            unmarkedSiblings++;
           }
         }
       }
-      return false;
+
+      const level = confirmedSiblings > 0 ? 2 : (unmarkedSiblings > 0 ? 1 : 0);
+      return { level, confirmedSiblings, hasAdjacentConfirmed, structureSize: structure.keys.length };
+    }
+
+    isStructureHeatedAtSlot(dateStr, courtName, slotMin, freeCourtSlotsByDate, activeCourtSlotsByDate, hasConfiguredFreeCourts) {
+      const info = this.getSlotHeatingInfo(dateStr, courtName, slotMin, freeCourtSlotsByDate, activeCourtSlotsByDate, hasConfiguredFreeCourts);
+      return info.level === 2;
     }
 
     evaluateCourtWindowScore(dateStr, courtName, startMin, durationMin, freeCourtSlotsByDate, activeCourtSlotsByDate, slotLoadMap, hasConfiguredFreeCourts) {
@@ -793,11 +817,24 @@
       }
 
       const totalHalfHours = durationMin / 30;
-      let heatedHalfHours = 0;
+      let confirmedHeatedHalfHours = 0;
+      let likelyHeatedHalfHours = 0;
+      let adjacentConfirmedHalfHours = 0;
+      let extraSiblingsSum = 0;
+      let structureSize = 1;
       let maxSlotLoad = 0;
+
       for (let t = startMin; t < startMin + durationMin; t += 30) {
-        if (this.isStructureHeatedAtSlot(dateStr, courtName, t, freeCourtSlotsByDate, activeCourtSlotsByDate, hasConfiguredFreeCourts)) {
-          heatedHalfHours++;
+        const hInfo = this.getSlotHeatingInfo(dateStr, courtName, t, freeCourtSlotsByDate, activeCourtSlotsByDate, hasConfiguredFreeCourts);
+        structureSize = hInfo.structureSize;
+        if (hInfo.level === 2) {
+          confirmedHeatedHalfHours++;
+          if (hInfo.hasAdjacentConfirmed) adjacentConfirmedHalfHours++;
+          if (hInfo.confirmedSiblings > 1) {
+            extraSiblingsSum += (hInfo.confirmedSiblings - 1);
+          }
+        } else if (hInfo.level === 1) {
+          likelyHeatedHalfHours++;
         }
         const load = slotLoadMap[`${dateStr}|${t}`] || 0;
         if (load > maxSlotLoad) maxSlotLoad = load;
@@ -812,44 +849,61 @@
       const leftGap = startMin - blockStart;
       const rightGap = blockEnd - (startMin + durationMin);
 
-      // 1. PRIORITÀ MASSIMA: coprire buchi di riscaldamento (ogni mezz'ora non coperta da riscaldamento costa 100)
-      const unheatedHalfHours = totalHalfHours - heatedHalfHours;
-      let score = unheatedHalfHours * 100;
+      // Controlla se l'inizio/fine del match si allinea esattamente con l'inizio della fascia riscaldata confermata (es. Campo 7 prenotato 15–17 -> Campo 6 alle 15:00!)
+      const prevInfo = this.getSlotHeatingInfo(dateStr, courtName, startMin - 30, freeCourtSlotsByDate, activeCourtSlotsByDate, hasConfiguredFreeCourts);
+      const firstInfo = this.getSlotHeatingInfo(dateStr, courtName, startMin, freeCourtSlotsByDate, activeCourtSlotsByDate, hasConfiguredFreeCourts);
+      const alignsWithHeatedStart = (firstInfo.level === 2 && prevInfo.level < 2);
 
-      // Leggera preferenza per campi appartenenti alle 3 strutture riscaldate rispetto a campo isolato
+      // 1. PRIORITÀ MASSIMA: coprire buchi di riscaldamento CONFERMATI (240 pt/mezz'ora fredda, 70 pt/mezz'ora incerta)
+      const coldHalfHours = totalHalfHours - confirmedHeatedHalfHours - likelyHeatedHalfHours;
+      let score = coldHalfHours * 240 + likelyHeatedHalfHours * 70;
+
+      // Bonus per strutture più grandi (es. 5-6-7 ha 3 campi sotto lo stesso riscaldamento!), campo adiacente di fianco e più campi fratelli già accesi
+      if (confirmedHeatedHalfHours > 0) {
+        if (structureSize >= 3) score -= 12;
+        if (adjacentConfirmedHalfHours >= confirmedHeatedHalfHours) score -= 10;
+        score -= extraSiblingsSum * 12;
+        if (alignsWithHeatedStart) score -= 15;
+      }
+
+      // Leggera preferenza per campi appartenenti alle 3 strutture riscaldate rispetto a campo autonomo
       if (this.getCourtStructure(courtName)) {
         score -= 5;
       }
 
-      // 2. PRIORITÀ RIEMPIMENTO BUCHI & ZERO MEZZ'ORE ORFANE
+      // 2. PRIORITÀ RIEMPIMENTO BUCHI & ZERO MEZZ'ORE ORFANE (peso calibrato così non scavalca MAI il riscaldamento confermato)
       if (leftGap === 0 && rightGap === 0) {
         // Incastrato al millimetro in un buco esatto!
-        score -= 80;
+        score -= 90;
+      } else if (durationMin === 90 && blockLen === 120 && (leftGap === 0 || rightGap === 0)) {
+        // Partita da 1h30 in un buco da 2h (es. di fianco a prenotazione da 2h): miglior incastro possibile, non penalizzare i 30m inevitabili!
+        score -= 10;
       } else {
-        if (leftGap === 30) score += 140;
-        if (rightGap === 30) score += 140;
-        // Evita di bucare il centro di un blocco lungo (meglio appoggiarsi a un bordo)
-        if (leftGap > 0 && rightGap > 0) score += 35;
+        if (leftGap === 30) score += 85;
+        if (rightGap === 30) score += 85;
+        // Evita di bucare il centro di un blocco lungo se non serve
+        if (leftGap > 0 && rightGap > 0) score += 25;
       }
 
-      // Allineamento all'ora intera (:00) quando il blocco inizia a :00 (evita di lasciare spezzoni da 30m)
+      // Allineamento all'ora intera (:00) quando il blocco inizia a :00
       if (blockStart % 60 === 0 && startMin % 60 !== 0) {
         score += 25;
       }
 
       // Best-fit: a parità di copertura riscaldamento, riempi prima i buchi più stretti
       score += (blockLen / 60) * 2;
-      // Piccolo tie-breaker sul carico complessivo della fascia oraria
+      // Piccolo tie-breaker sul carico complessivo e leggera preferenza per orari pomeridiani leggermente anticipati (es. 15:00 prima delle 16:00)
       score += maxSlotLoad * 1.5;
+      score += ((startMin - 540) / 60) * 0.5;
 
       return {
         courtName,
         startMin,
         durationMin,
         score,
-        heatedHalfHours,
+        heatedHalfHours: confirmedHeatedHalfHours,
         totalHalfHours,
-        heatingCovered: heatedHalfHours > 0 && heatedHalfHours >= Math.ceil(totalHalfHours / 2),
+        heatingCovered: confirmedHeatedHalfHours > 0 && confirmedHeatedHalfHours >= Math.ceil(totalHalfHours / 2),
         exactFit: leftGap === 0 && rightGap === 0
       };
     }
@@ -899,11 +953,13 @@
 
       // Mappa slot liberi (da griglia Wansport) e slot attivi (partite ufficiali + bozze piazzate) per riscaldamento
       const freeCourtSlotsByDate = {};
+      freeCourtSlotsByDate._configuredByDate = {};
       const activeCourtSlotsByDate = {};
       let totalConfiguredCourtSlots = 0;
       const courtsList = this.getCourtsList();
       weekendDateList.forEach(dStr => {
         freeCourtSlotsByDate[dStr] = {};
+        freeCourtSlotsByDate._configuredByDate[dStr] = new Set();
         activeCourtSlotsByDate[dStr] = {};
         courtsList.forEach(c => {
           const slotStrSet = this.getCourtFreeSlotSet(dStr, c.name);
@@ -912,6 +968,7 @@
             minSet.add(this.parseTimeToMinutes(tStr, 840));
           });
           freeCourtSlotsByDate[dStr][c.name] = minSet;
+          if (minSet.size > 0) freeCourtSlotsByDate._configuredByDate[dStr].add(c.name);
           activeCourtSlotsByDate[dStr][c.name] = new Set();
           totalConfiguredCourtSlots += minSet.size;
         });

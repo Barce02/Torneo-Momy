@@ -1,6 +1,6 @@
 {
-  "version": "1.6.3",
-  "buildTime": 1798837200000,
-  "releasedAt": "2027-01-01T21:42:00+01:00",
-  "notes": "Nuovo tasto rapido '2x' (Doppia Partita) su ogni singolo atleta in Pianifica, con supporto sia su due giorni diversi che nello stesso giorno senza sovrapposizioni"
+  "version": "1.6.4",
+  "buildTime": 1798838000000,
+  "releasedAt": "2027-01-01T21:52:00+01:00",
+  "notes": "Affinamento algoritmo riscaldamento campi: distinzione tra prenotazioni Wansport confermate vs campi non compilati, priorità assoluta al riscaldamento confermato rispetto ai 30m residui e bonus per strutture a 3 campi (5-6-7) allineate alle prenotazioni da 2h"
 }
