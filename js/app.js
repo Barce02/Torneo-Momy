@@ -9,8 +9,8 @@ function isUserAdmin(email) {
   return ADMIN_EMAILS.some(admin => admin.toLowerCase() === clean);
 }
 
-const APP_VERSION = "1.5.3";
-const APP_BUILD_TIME = 1796812500000;
+const APP_VERSION = "1.5.4";
+const APP_BUILD_TIME = 1798823047000;
 
 const ADMIN_EMAIL = "barcello.luca02@gmail.com";
 const USER_KEY = "torneo_momy_user_session_v7";
@@ -1609,8 +1609,8 @@ class App {
       if (cat !== "all" && this.tournamentManager.getPlayerCategory(p) !== cat) {
         return false;
       }
-      if (!this.searchQuery) return true;
-      const q = this.searchQuery;
+      if (!this.searchQuery || !this.searchQuery.trim()) return true;
+      const q = this.searchQuery.toLowerCase().trim();
       return (
         (p.firstName && p.firstName.toLowerCase().includes(q)) ||
         (p.lastName && p.lastName.toLowerCase().includes(q)) ||
@@ -1677,7 +1677,7 @@ class App {
           <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <!-- Campo Cerca -->
             <div class="relative w-full sm:w-64">
-              <input type="text" id="search-input" value="${this.searchQuery}" placeholder="Cerca per nome, cognome o classifica..." class="w-full text-xs sm:text-sm pl-8 pr-3 py-2 border rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none">
+              <input type="text" id="search-input" value="${this.escapeHtml(this.searchQuery)}" placeholder="Cerca per nome, cognome o classifica..." class="w-full text-xs sm:text-sm pl-8 pr-3 py-2 border rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none">
               <svg class="w-4 h-4 text-gray-400 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
               </svg>
@@ -1784,12 +1784,19 @@ class App {
     html += `</div>`;
     container.innerHTML = html;
 
-    // Ricollega il listener sul campo cerca
+    // Ricollega il listener sul campo cerca preservando focus e posizione cursore
     const newSearchInput = document.getElementById("search-input");
     if (newSearchInput) {
       newSearchInput.addEventListener("input", (e) => {
-        this.searchQuery = e.target.value.toLowerCase().trim();
+        const cursorPos = e.target.selectionStart;
+        this.searchQuery = e.target.value;
         this.renderPlayersView();
+        const refreshed = document.getElementById("search-input");
+        if (refreshed) {
+          refreshed.focus({ preventScroll: true });
+          const pos = typeof cursorPos === "number" ? Math.min(cursorPos, refreshed.value.length) : refreshed.value.length;
+          try { refreshed.setSelectionRange(pos, pos); } catch (err) {}
+        }
       });
     }
   }
@@ -2771,15 +2778,23 @@ class App {
 
     const colors = {
       success: "bg-blue-950 text-yellow-300 border-blue-800 font-bold",
-      error: "bg-rose-900 text-white border-rose-700",
+      warning: "bg-amber-400 text-slate-950 border-amber-500 font-bold",
+      error: "bg-rose-900 text-white border-rose-700 font-semibold",
       info: "bg-slate-900 text-white border-slate-700"
     };
 
-    toast.className = `fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl border shadow-xl transition-all duration-300 text-xs sm:text-sm font-medium flex items-center gap-2 ${colors[type] || colors.info}`;
+    if (this._toastTimeout) {
+      clearTimeout(this._toastTimeout);
+    }
+
+    toast.className = `fixed bottom-24 md:bottom-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-md z-50 px-4 py-3 rounded-xl border shadow-xl transition-all duration-300 text-xs sm:text-sm font-medium flex items-center gap-2 ${colors[type] || colors.info}`;
     toast.textContent = message;
     toast.classList.remove("hidden");
 
-    setTimeout(() => toast.classList.add("hidden"), duration);
+    this._toastTimeout = setTimeout(() => {
+      toast.classList.add("hidden");
+      this._toastTimeout = null;
+    }, duration);
   }
 
   formatShortDate(dateTimeStr) {

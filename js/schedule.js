@@ -430,38 +430,81 @@
     handleClearAllWeekendMatches() {
       if (!this.isAdmin) return;
       const allMatches = this.getAllMatches();
-      if (allMatches.length === 0) {
-        this.showToast("Nessuna partita presente da eliminare nel calendario.", "info");
+      const { satDate, sunDate, extraDates } = this.getTournamentWeekendDates(allMatches);
+      const extraKeys = (extraDates || []).map(d => this.getExtraDayKey(d));
+
+      const isInActiveWeekend = (m) => {
+        if (!m || !m.dateTime) return false;
+        if (this.isMatchOnDay(m, "sabato", satDate, sunDate, extraDates)) return true;
+        if (this.isMatchOnDay(m, "domenica", satDate, sunDate, extraDates)) return true;
+        return extraKeys.some(k => this.isMatchOnDay(m, k, satDate, sunDate, extraDates));
+      };
+
+      const weekendMatches = allMatches.filter(item => isInActiveWeekend(item.match));
+      if (weekendMatches.length === 0) {
+        this.showToast("Nessuna partita programmata nel fine settimana corrente.", "info");
         return;
       }
 
+      const completedCount = weekendMatches.filter(item => item.match.status === "completato").length;
+      const pendingCount = weekendMatches.length - completedCount;
+      const weekendLabel = [
+        satDate ? `Sab ${this.formatDayDate(satDate)}` : null,
+        sunDate ? `Dom ${this.formatDayDate(sunDate)}` : null,
+        ...(extraDates || []).map(d => `${this.getWeekdayTitleLabel(d).slice(0, 3)} ${this.formatDayDate(d)}`)
+      ].filter(Boolean).join(" / ");
+
+      const completedWarning = completedCount > 0
+        ? `\n⚠️ Include ${completedCount} ${completedCount === 1 ? 'partita già completata' : 'partite già completate'} (i relativi punti in classifica verrebbero rimossi).`
+        : "";
+
       const confirmed = confirm(
-        `Attenzione! Sei sicuro di voler eliminare TUTTI gli incontri del weekend (${allMatches.length} partite in calendario)?\n\n` +
-        `Questa azione azzera il calendario per consentire la preparazione del nuovo fine settimana.\n` +
-        `Gli atleti registrati e i loro account rimarranno preservati.`
+        `Vuoi rimuovere gli incontri del weekend attivo (${weekendLabel})?\n\n` +
+        `• Partite in programma / live: ${pendingCount}\n` +
+        `• Partite completate: ${completedCount}${completedWarning}\n\n` +
+        `Lo storico dei weekend passati, gli atleti e i loro account rimarranno completamente intatti.`
       );
       if (!confirmed) return;
 
+      const weekendGroupIds = new Set(
+        weekendMatches.filter(item => item.type === "group").map(item => item.match.id)
+      );
+      const weekendBracketIds = new Set(
+        weekendMatches.filter(item => item.type === "bracket").map(item => item.match.id)
+      );
+
+      let removedGroupCount = 0;
+      let clearedBracketCount = 0;
+
       TournamentManager.CATEGORIES.forEach(cat => {
-        if (this.state.categoryGroups && this.state.categoryGroups[cat]) {
-          Object.keys(this.state.categoryGroups[cat]).forEach(gk => {
-            if (this.state.categoryGroups[cat][gk]) {
-              this.state.categoryGroups[cat][gk].matches = [];
-              if (this.tournamentManager) {
-                this.tournamentManager.recalculateStandings(gk, cat);
-              }
-            }
-          });
+        if (this.state.categoryGroups && this.state.categoryGroups[cat] && this.state.categoryGroups[cat].single) {
+          const single = this.state.categoryGroups[cat].single;
+          const before = (single.matches || []).length;
+          single.matches = (single.matches || []).filter(m => !weekendGroupIds.has(m.id));
+          removedGroupCount += (before - single.matches.length);
         }
-        if (this.state.categoryBrackets && this.state.categoryBrackets[cat]) {
-          this.state.categoryBrackets[cat].rounds = [];
-          this.state.categoryBrackets[cat].isGenerated = false;
+        if (this.state.categoryBrackets && this.state.categoryBrackets[cat] && this.state.categoryBrackets[cat].rounds) {
+          this.state.categoryBrackets[cat].rounds.forEach(round => {
+            (round.matches || []).forEach(m => {
+              if (weekendBracketIds.has(m.id)) {
+                m.dateTime = "";
+                m.court = "";
+                if (m.status !== "completato") {
+                  m.status = "in_programma";
+                }
+                clearedBracketCount++;
+              }
+            });
+          });
         }
       });
 
       this.saveState(["categoryGroups", "categoryBrackets"]);
       this.render();
-      this.showToast("Tutte le partite del weekend sono state eliminate con successo!", "success");
+      const parts = [];
+      if (removedGroupCount > 0) parts.push(`${removedGroupCount} ${removedGroupCount === 1 ? 'partita girone eliminata' : 'partite girone eliminate'}`);
+      if (clearedBracketCount > 0) parts.push(`${clearedBracketCount} ${clearedBracketCount === 1 ? 'orario tabellone liberato' : 'orari tabellone liberati'}`);
+      this.showToast(`Weekend ripulito: ${parts.join(', ') || 'nessuna modifica'}. Storico preservato!`, "success");
     }
 
     getTournamentWeekendDates(allMatches) {
@@ -1377,10 +1420,13 @@
 
             <!-- Ricerca Atleta nel Calendario -->
             <div class="relative w-full sm:w-56">
-              <input type="text" id="schedule-search-input" value="${this.scheduleSearchQuery}" placeholder="Cerca atleta nei campi..." class="w-full text-xs pl-8 pr-3 py-1.5 border rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white">
-              <svg class="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <input type="text" id="schedule-search-input" value="${this.escapeHtml(this.scheduleSearchQuery || '')}" placeholder="Cerca atleta nei campi..." class="w-full text-xs pl-8 pr-7 py-1.5 border rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white">
+              <svg class="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-2.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
               </svg>
+              ${this.scheduleSearchQuery ? `
+                <button type="button" onclick="app.scheduleSearchQuery = ''; app.renderScheduleView();" title="Pulisci ricerca" class="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 text-xs font-bold px-1 cursor-pointer">✕</button>
+              ` : ''}
             </div>
 
           </div>
@@ -1836,12 +1882,21 @@
       html += `</div>`;
       container.innerHTML = html;
 
-      // Ricollega ricerca calendario
+      // Ricollega ricerca calendario preservando focus e cursore (evita chiusura tastiera mobile)
       const searchInput = document.getElementById("schedule-search-input");
       if (searchInput) {
         searchInput.addEventListener("input", (e) => {
-          this.scheduleSearchQuery = e.target.value.toLowerCase().trim();
+          const cursorPos = e.target.selectionStart;
+          const scrollY = window.scrollY || window.pageYOffset || (document.documentElement ? document.documentElement.scrollTop : 0) || 0;
+          this.scheduleSearchQuery = e.target.value;
           this.renderScheduleView();
+          const refreshed = document.getElementById("schedule-search-input");
+          if (refreshed) {
+            refreshed.focus({ preventScroll: true });
+            const pos = typeof cursorPos === "number" ? Math.min(cursorPos, refreshed.value.length) : refreshed.value.length;
+            try { refreshed.setSelectionRange(pos, pos); } catch (err) {}
+          }
+          window.scrollTo({ top: scrollY, behavior: "instant" });
         });
       }
     }

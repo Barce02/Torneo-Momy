@@ -1520,8 +1520,8 @@
         if (TournamentManager.CATEGORIES.includes(activeFilter) && playerCategory !== activeFilter) return false;
         if (activeFilter === "Da Assegnare" && isEnrolled) return false;
 
-        if (!this.accountsSearchQuery) return true;
-        const q = this.accountsSearchQuery.toLowerCase();
+        if (!this.accountsSearchQuery || !this.accountsSearchQuery.trim()) return true;
+        const q = this.accountsSearchQuery.toLowerCase().trim();
         return (
           (acc.firstName && acc.firstName.toLowerCase().includes(q)) ||
           (acc.lastName && acc.lastName.toLowerCase().includes(q)) ||
@@ -1610,7 +1610,7 @@
             <!-- Barra Ricerca -->
             <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pt-2">
               <div class="relative w-full sm:w-80">
-                <input type="text" id="accounts-search-input" value="${this.accountsSearchQuery}" placeholder="Cerca per nome, email o classifica..." class="w-full text-xs sm:text-sm pl-8 pr-3 py-2 border rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                <input type="text" id="accounts-search-input" value="${this.escapeHtml(this.accountsSearchQuery || '')}" placeholder="Cerca per nome, email o classifica..." class="w-full text-xs sm:text-sm pl-8 pr-3 py-2 border rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none">
                 <svg class="w-4 h-4 text-gray-400 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
                 </svg>
@@ -1761,16 +1761,18 @@
       html += `</div>`;
       container.innerHTML = html;
 
-      // Ricollega ricerca live accounts
+      // Ricollega ricerca live accounts preservando focus e cursore
       const accSearch = document.getElementById("accounts-search-input");
       if (accSearch) {
         accSearch.addEventListener("input", (e) => {
-          this.accountsSearchQuery = e.target.value.toLowerCase().trim();
+          const cursorPos = e.target.selectionStart;
+          this.accountsSearchQuery = e.target.value;
           this.renderAdminAccountsView(container);
           const newSearch = document.getElementById("accounts-search-input");
           if (newSearch) {
-            newSearch.focus();
-            newSearch.selectionStart = newSearch.selectionEnd = newSearch.value.length;
+            newSearch.focus({ preventScroll: true });
+            const pos = typeof cursorPos === "number" ? Math.min(cursorPos, newSearch.value.length) : newSearch.value.length;
+            try { newSearch.setSelectionRange(pos, pos); } catch (err) {}
           }
         });
       }
@@ -2274,16 +2276,34 @@
 
           const countAccounts = data.accounts ? Object.keys(data.accounts).length : 0;
           const countPlayers = (data.state && Array.isArray(data.state.players)) ? data.state.players.length : 0;
+          let countMatches = 0;
+          if (data.state && data.state.categoryGroups && typeof data.state.categoryGroups === "object") {
+            Object.values(data.state.categoryGroups).forEach(cg => {
+              if (cg && cg.single && Array.isArray(cg.single.matches)) {
+                countMatches += cg.single.matches.length;
+              }
+            });
+          }
 
-          if (confirm(`Confermi il ripristino di questo backup?\n\n- Account trovati nel file: ${countAccounts}\n- Atleti nel torneo: ${countPlayers}\n\nI dati verranno integrati con quelli attuali del dispositivo.`)) {
-            // Unisci account
+          if (confirm(`Confermi il ripristino di questo backup?\n\n- Account trovati nel file: ${countAccounts}\n- Atleti nel torneo: ${countPlayers}\n- Incontri dei gironi: ${countMatches}\n\nI dati verranno integrati e sincronizzati con il cloud Firebase.`)) {
+            // Unisci account (rimuovendo eventuali password in chiaro per account già migrati)
             if (data.accounts && typeof data.accounts === "object") {
               const currentAccounts = this.loadAccounts();
-              const mergedAccounts = { ...currentAccounts, ...data.accounts };
+              const mergedAccounts = { ...currentAccounts };
+              Object.entries(data.accounts).forEach(([em, acc]) => {
+                if (!acc || !acc.email) return;
+                const key = em.toLowerCase().trim();
+                const cleanAcc = { ...(mergedAccounts[key] || {}), ...acc, email: key };
+                if (cleanAcc.migratedToAuth) delete cleanAcc.password;
+                mergedAccounts[key] = cleanAcc;
+              });
               this.saveAccounts(mergedAccounts);
+              if (this.pushAccountsToFirebase) {
+                this.pushAccountsToFirebase(mergedAccounts);
+              }
             }
 
-            // Unisci dati del torneo (giocatori, tabellone, ecc.)
+            // Unisci dati completi del torneo (giocatori, gironi/partite, tabelloni multi-categoria, date weekend)
             if (data.state && typeof data.state === "object") {
               if (Array.isArray(data.state.players)) {
                 const currentPlayers = Array.isArray(this.state.players) ? this.state.players : [];
@@ -2292,17 +2312,57 @@
                 data.state.players.forEach(p => playerMap.set(p.id || p.email || p.name, p));
                 this.state.players = Array.from(playerMap.values());
               }
+
+              if (data.state.categoryGroups && typeof data.state.categoryGroups === "object") {
+                if (!this.state.categoryGroups) this.state.categoryGroups = {};
+                Object.entries(data.state.categoryGroups).forEach(([cat, incomingGroup]) => {
+                  if (!incomingGroup || typeof incomingGroup !== "object") return;
+                  const incSingle = incomingGroup.single || incomingGroup.sinner || incomingGroup.alcaraz;
+                  if (!incSingle) return;
+                  const curSingle = this.state.categoryGroups[cat]?.single || {
+                    id: "single",
+                    name: `Girone Unico (${cat})`,
+                    playerIds: [],
+                    matches: []
+                  };
+                  const matchMap = new Map();
+                  (curSingle.matches || []).forEach(m => { if (m && m.id) matchMap.set(m.id, m); });
+                  (incSingle.matches || []).forEach(m => { if (m && m.id) matchMap.set(m.id, m); });
+                  const mergedPlayerIds = Array.from(new Set([
+                    ...(curSingle.playerIds || []),
+                    ...(incSingle.playerIds || [])
+                  ]));
+                  this.state.categoryGroups[cat] = {
+                    single: {
+                      ...curSingle,
+                      ...incSingle,
+                      id: "single",
+                      playerIds: mergedPlayerIds,
+                      matches: Array.from(matchMap.values())
+                    }
+                  };
+                });
+              }
+
+              if (data.state.categoryBrackets && typeof data.state.categoryBrackets === "object") {
+                this.state.categoryBrackets = {
+                  ...(this.state.categoryBrackets || {}),
+                  ...data.state.categoryBrackets
+                };
+              }
+
               if (data.state.bracket) {
                 this.state.bracket = data.state.bracket;
               }
               if (data.state.tournament) {
-                this.state.tournament = { ...this.state.tournament, ...data.state.tournament };
+                this.state.tournament = { ...(this.state.tournament || {}), ...data.state.tournament };
               }
-              this.saveState();
+
               this.tournamentManager = new TournamentManager(this.state);
+              this.saveState();
             }
 
-            this.showToast("Dati importati e sincronizzati con successo!", "success");
+            this.showToast("Backup completo importato e sincronizzato con successo!", "success");
             this.render();
           }
         } catch (err) {
@@ -2584,14 +2644,6 @@
       `;
 
       this.renderAccountAvatarPreview();
-      const bdInput = document.getElementById("account-page-birthdate-input");
-      const catSelect = document.getElementById("account-page-category-select");
-      if (bdInput && catSelect) {
-        bdInput.addEventListener("change", (e) => {
-          const cat = this.tournamentManager.getPlayerCategory({ birthDate: e.target.value });
-          catSelect.value = cat;
-        });
-      }
     }
 
   }

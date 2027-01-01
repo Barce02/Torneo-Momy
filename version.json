@@ -1,6 +1,6 @@
 {
-  "version": "1.5.3",
-  "buildTime": 1796812500000,
-  "releasedAt": "2026-12-09T11:35:00+01:00",
-  "notes": "Compressione e ridimensionamento automatico delle foto profilo (max 200x200 JPEG) per ridurre spazio e banda Firebase"
+  "version": "1.5.4",
+  "buildTime": 1798823047000,
+  "releasedAt": "2027-01-01T18:04:07+01:00",
+  "notes": "Pacchetto A: rimozione doppi submit, fix Elimina Weekend sicuro (preserva storico), backup/ripristino completo, ricerca calendario senza perdita focus, toast mobile, privacy data-seed"
 }
