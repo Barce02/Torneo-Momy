@@ -402,18 +402,39 @@
       this.setWeekendDates(satStr, sunStr);
     }
 
-    openDatePicker(inputId, evt) {
-      if (evt) {
-        try {
-          if (typeof evt.preventDefault === 'function') evt.preventDefault();
-          if (typeof evt.stopPropagation === 'function') evt.stopPropagation();
-        } catch (e) {}
+    toggleAddExtraDayPicker(forceState = null) {
+      if (!this.isAdmin) return;
+      const scrollY = window.scrollY || window.pageYOffset || (document.documentElement ? document.documentElement.scrollTop : 0) || 0;
+      this.showAddExtraDayPicker = typeof forceState === "boolean" ? forceState : !this.showAddExtraDayPicker;
+      this.renderScheduleView();
+      window.scrollTo({ top: scrollY, behavior: "instant" });
+      requestAnimationFrame(() => window.scrollTo({ top: scrollY, behavior: "instant" }));
+    }
+
+    confirmAddExtraWeekendDate(explicitDate = null) {
+      if (!this.isAdmin) return;
+      const inputEl = document.getElementById("admin-weekend-add-extra-input");
+      const val = explicitDate || (inputEl ? inputEl.value : "");
+      if (!val) {
+        this.showToast("Scegli prima una data per il giorno extra.", "warning");
+        return;
       }
-      try {
-        if (typeof window !== 'undefined' && window.getSelection) {
-          window.getSelection().removeAllRanges();
-        }
-      } catch (e) {}
+      this.showAddExtraDayPicker = false;
+      this.addExtraWeekendDate(val);
+    }
+
+    setScheduleLayoutMode(mode) {
+      const scrollY = window.scrollY || window.pageYOffset || (document.documentElement ? document.documentElement.scrollTop : 0) || 0;
+      this.scheduleLayoutMode = mode === "cards" ? "cards" : "grid";
+      this.renderScheduleView();
+      window.scrollTo({ top: scrollY, behavior: "instant" });
+      requestAnimationFrame(() => window.scrollTo({ top: scrollY, behavior: "instant" }));
+    }
+
+    openDatePicker(inputId, evt) {
+      if (evt && typeof evt.stopPropagation === 'function') {
+        try { evt.stopPropagation(); } catch (e) {}
+      }
       const input = typeof inputId === 'string' ? document.getElementById(inputId) : inputId;
       if (!input) return;
       try {
@@ -423,6 +444,7 @@
         }
       } catch (e) {}
       try {
+        input.focus();
         input.click();
       } catch (e) {}
     }
@@ -999,6 +1021,423 @@
       window.print();
     }
 
+    getShortPlayerLabelForGrid(playerObj, fallbackId = "") {
+      if (playerObj) {
+        if (typeof this.splitName === "function") {
+          const { lastName, firstName } = this.splitName(playerObj);
+          if (lastName) {
+            const init = firstName ? ` ${firstName.charAt(0).toUpperCase()}.` : "";
+            return `${lastName}${init}`;
+          }
+        }
+        const raw = String(playerObj.name || "").trim();
+        if (raw) {
+          const parts = raw.split(/\s+/);
+          return parts.length > 1 ? `${parts[parts.length - 1]} ${parts[0].charAt(0)}.` : raw;
+        }
+      }
+      return fallbackId || "In attesa";
+    }
+
+    getScheduleGridShortCategory(cat) {
+      if (cat === "Pre Agonistica U12") return "U12";
+      if (cat === "Pre Agonistica") return "PA";
+      if (cat === "SAT") return "SAT";
+      return String(cat || "").slice(0, 6);
+    }
+
+    getCourtStructureTag(courtName) {
+      if (typeof this.getCourtStructure === "function") {
+        const st = this.getCourtStructure(courtName);
+        if (st) return st.label.split(" (")[0];
+      }
+      const m = String(courtName || "").match(/(\d+)/);
+      const n = m ? m[1] : "";
+      if (n === "0" || n === "1") return "Struttura 0–1";
+      if (n === "3" || n === "4") return "Struttura 3–4";
+      if (n === "5" || n === "6" || n === "7") return "Struttura 5–6–7";
+      return "";
+    }
+
+    parseMatchTimeMinutes(dateTimeStr) {
+      if (!dateTimeStr || !dateTimeStr.includes("T")) return null;
+      const tPart = dateTimeStr.split("T")[1] || "";
+      const parts = tPart.split(":");
+      const h = parseInt(parts[0], 10);
+      const m = parseInt(parts[1] || "0", 10);
+      if (isNaN(h) || isNaN(m)) return null;
+      return h * 60 + m;
+    }
+
+    renderScheduleWansportGridHtml(courtsList, dayMatches, activeDayDate, dayLabel) {
+      const isAdminEditable = !!(this.isAdmin && !this.viewAsUser);
+
+      // Calcola finestra oraria (default 09:00–20:00 stile Wansport, estesa automaticamente se ci sono match fuori fascia)
+      let startHour = 9;
+      let endHour = 20; // ultima colonna = 19:00 (copre 19:00–20:00)
+      let earliestMatchMin = null;
+
+      (dayMatches || []).forEach(item => {
+        const m = item.match;
+        if (!m || !m.dateTime) return;
+        const sMin = this.parseMatchTimeMinutes(m.dateTime);
+        if (sMin === null) return;
+        const dur = this.getMatchDurationMinutes(item.category);
+        const eMin = sMin + dur;
+        if (earliestMatchMin === null || sMin < earliestMatchMin) earliestMatchMin = sMin;
+        if (sMin < startHour * 60) startHour = Math.max(7, Math.floor(sMin / 60));
+        if (eMin > endHour * 60) endHour = Math.min(23, Math.ceil(eMin / 60));
+      });
+
+      const hours = [];
+      for (let h = startHour; h < endHour; h++) hours.push(h);
+      const startMinTotal = startHour * 60;
+      const totalSpanMin = hours.length * 60;
+      const colWidthPx = 92;
+      const trackMinWidthPx = hours.length * colWidthPx;
+      const laneHeightPx = 68;
+
+      // Salva parametri per eventuale auto-scroll orizzontale su smartphone verso il primo incontro
+      this._scheduleGridScrollMeta = {
+        key: `${activeDayDate || dayLabel}|${this.scheduleCategoryFilter || 'all'}|${this.scheduleSearchQuery || ''}`,
+        startMinTotal,
+        totalSpanMin,
+        earliestMatchMin
+      };
+
+      const hasSearch = Boolean((this.scheduleSearchQuery || "").trim());
+
+      return `
+        <div class="no-print space-y-3">
+          <!-- Legenda Compatta Stile Wansport -->
+          <div class="bg-white rounded-2xl border border-gray-200 px-3.5 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div class="flex items-center gap-2.5 flex-wrap font-bold text-slate-700">
+              <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-blue-700 inline-block shadow-2xs"></span> Pre Ag. U12 (1h30)</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-purple-700 inline-block shadow-2xs"></span> Pre Agonistica (1h30)</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-[#b8463f] inline-block shadow-2xs"></span> SAT (1h)</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-emerald-600 inline-block shadow-2xs"></span> Terminato</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-amber-500 inline-block shadow-2xs"></span> Live</span>
+              ${this.user ? `<span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-yellow-400 border border-blue-950 inline-block shadow-2xs"></span> Tuo Match</span>` : ''}
+            </div>
+            <span class="text-[10.5px] text-gray-500 font-medium">
+              ${isAdminEditable
+                ? 'Tocca una <strong>partita</strong> per risultati/modifica o un\'<strong>ora grigia</strong> per inserirne una nuova'
+                : 'Tocca una <strong>partita</strong> per dettagli e promemoria calendario'}
+            </span>
+          </div>
+
+          <!-- GRIGLIA ORIZZONTALE CAMPI STILE WANSPORT (SCROLL UNIFICATO) -->
+          <div class="bg-slate-100/95 rounded-2xl border border-gray-200 shadow-sm p-3 sm:p-4">
+            <div id="schedule-wansport-scroll" class="overflow-x-auto pb-1.5">
+              <div style="min-width: ${trackMinWidthPx}px;" class="space-y-3">
+                ${courtsList.map(court => {
+                  const courtId = (court.name || "").toLowerCase().replace(/[^a-z0-9]/g, '-');
+                  const safeCourtJs = String(court.name).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+                  const isGreenset = court.surface.includes("Greenset");
+                  const titleText = `${court.label.toUpperCase()} - ${isGreenset ? 'GREENSET' : 'TERRA'}`;
+                  const structTag = this.getCourtStructureTag(court.name);
+
+                  const courtMatches = (dayMatches || [])
+                    .filter(item => this.isMatchOnCourt(item.match, court))
+                    .map(item => {
+                      const sMin = this.parseMatchTimeMinutes(item.match.dateTime);
+                      const dur = this.getMatchDurationMinutes(item.category);
+                      return { item, sMin, eMin: sMin !== null ? sMin + dur : null, dur };
+                    })
+                    .filter(x => x.sMin !== null)
+                    .sort((a, b) => a.sMin - b.sMin);
+
+                  // Se è attiva una ricerca per atleta e questo campo non ha risultati, lo rendiamo discreto
+                  const isDimmedBySearch = hasSearch && courtMatches.length === 0;
+
+                  // Assegna corsie (lane) se due partite si sovrappongono sullo stesso campo
+                  const laneEnds = [];
+                  courtMatches.forEach(entry => {
+                    let lane = laneEnds.findIndex(endT => endT <= entry.sMin);
+                    if (lane === -1) {
+                      lane = laneEnds.length;
+                      laneEnds.push(entry.eMin);
+                    } else {
+                      laneEnds[lane] = entry.eMin;
+                    }
+                    entry.lane = lane;
+                  });
+                  const laneCount = Math.max(1, laneEnds.length);
+                  const trackHeightPx = laneCount * laneHeightPx;
+
+                  return `
+                    <div id="court-card-${courtId}" class="space-y-1 transition-all rounded-xl ${isDimmedBySearch ? 'opacity-45' : ''}">
+                      <!-- Intestazione Campo stile Wansport (sticky a sinistra su mobile) -->
+                      <div class="sticky left-0 w-fit max-w-full flex items-center gap-2 flex-wrap px-0.5 z-10">
+                        <span class="w-2.5 h-2.5 rounded-full flex-shrink-0 ${isGreenset ? 'bg-emerald-500' : 'bg-amber-600'}"></span>
+                        <span class="text-xs font-extrabold tracking-wide text-slate-700">${titleText}</span>
+                        ${structTag ? `<span class="text-[9.5px] font-bold px-1.5 py-0.2 rounded bg-slate-200/90 text-slate-600">${structTag}</span>` : ''}
+                        <span class="text-[10px] font-black px-2 py-0.2 rounded-full ${courtMatches.length > 0 ? 'bg-blue-900 text-yellow-300' : 'bg-gray-200 text-gray-500'}">
+                          ${courtMatches.length} ${courtMatches.length === 1 ? 'partita' : 'partite'}
+                        </span>
+                        ${isAdminEditable ? `
+                          <button type="button" onclick="app.openAssignCourtModal('${safeCourtJs}', '${activeDayDate}')" title="Assegna o crea una partita su ${court.label}" class="text-[10px] font-black px-2 py-0.5 rounded-md bg-yellow-400 hover:bg-yellow-300 text-blue-950 border border-yellow-500/40 shadow-2xs transition cursor-pointer">
+                            + Partita
+                          </button>
+                        ` : ''}
+                      </div>
+
+                      <!-- Barra Oraria Orizzontale Stile Wansport -->
+                      <div class="relative rounded-lg overflow-hidden border border-gray-300 bg-gray-200 select-none shadow-2xs" style="height: ${trackHeightPx}px;">
+                        <!-- Sfondo colonne orarie (ogni ora divisa in 2 mezz'ore) -->
+                        <div class="grid h-full" style="grid-template-columns: repeat(${hours.length}, minmax(0, 1fr));">
+                          ${hours.map(h => {
+                            const hh = String(h).padStart(2, "0");
+                            const t0 = `${hh}:00`;
+                            const t1 = `${hh}:30`;
+                            return `
+                              <div class="relative h-full flex border-r border-white/95 last:border-r-0">
+                                ${isAdminEditable ? `
+                                  <button type="button" onclick="app.openCreateMatchModal(null, '${safeCourtJs}', '${activeDayDate}T${t0}')" title="Clicca per creare una partita su ${court.label} alle ${t0}" class="w-1/2 h-full border-r border-white/50 bg-gray-200/95 hover:bg-blue-100/90 transition cursor-pointer"></button>
+                                  <button type="button" onclick="app.openCreateMatchModal(null, '${safeCourtJs}', '${activeDayDate}T${t1}')" title="Clicca per creare una partita su ${court.label} alle ${t1}" class="w-1/2 h-full bg-gray-200/95 hover:bg-blue-100/90 transition cursor-pointer"></button>
+                                ` : `
+                                  <div class="w-1/2 h-full border-r border-white/50 bg-gray-200/95"></div>
+                                  <div class="w-1/2 h-full bg-gray-200/95"></div>
+                                `}
+                                <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+                                  <span class="text-xs sm:text-[13px] font-bold tracking-tight text-slate-600/85">${hh}:00</span>
+                                </div>
+                              </div>
+                            `;
+                          }).join('')}
+                        </div>
+
+                        <!-- Blocchi Partite sovrapposti sull'esatta durata oraria -->
+                        ${courtMatches.map(entry => {
+                          const { item, sMin, dur, lane } = entry;
+                          const m = item.match;
+                          const p1 = this.tournamentManager.getPlayer(m.player1Id);
+                          const p2 = this.tournamentManager.getPlayer(m.player2Id);
+                          const p1Short = this.getShortPlayerLabelForGrid(p1, m.player1Id || "In attesa");
+                          const p2Short = this.getShortPlayerLabelForGrid(p2, m.player2Id || "In attesa");
+                          const p1Full = p1 ? p1.name : (m.player1Id || "In attesa");
+                          const p2Full = p2 ? p2.name : (m.player2Id || "In attesa");
+                          const timeRange = this.formatMatchTimeRange(m.dateTime, item.category);
+                          const timeShort = timeRange ? `${timeRange.start}–${timeRange.end}` : "";
+                          const catShort = this.getScheduleGridShortCategory(item.category);
+
+                          const isUserMatch = this.user && this.isMatchForUser(m, this.user);
+                          const isLive = m.status === "in_corso";
+                          const isCompleted = m.status === "completato";
+
+                          const leftPct = Math.max(0, ((sMin - startMinTotal) / totalSpanMin) * 100);
+                          const widthPct = Math.min(100 - leftPct, (dur / totalSpanMin) * 100);
+                          const topPx = lane * laneHeightPx + 3;
+                          const tileHeightPx = laneHeightPx - 6;
+
+                          let tileStyle = "bg-blue-700 hover:bg-blue-800 text-white border-blue-950/30";
+                          let subTextCls = "text-white/85";
+                          let badgeHtml = `<span class="text-[8.5px] font-black px-1 py-0.2 rounded bg-black/20 text-white/95 uppercase flex-shrink-0">${catShort}</span>`;
+
+                          if (isUserMatch) {
+                            tileStyle = "bg-gradient-to-br from-yellow-400 to-amber-300 hover:from-yellow-300 hover:to-amber-200 text-blue-950 border-2 border-blue-950 ring-2 ring-yellow-300/80 shadow-md z-20";
+                            subTextCls = "text-blue-950/80";
+                            badgeHtml = isCompleted && m.scores
+                              ? `<span class="text-[9px] font-mono font-black px-1.5 py-0.2 rounded bg-blue-950 text-yellow-300 flex-shrink-0">${this.escapeHtml(m.scores)}</span>`
+                              : `<span class="text-[8.5px] font-black px-1.5 py-0.2 rounded bg-blue-950 text-yellow-300 uppercase flex-shrink-0">TU</span>`;
+                          } else if (isLive) {
+                            tileStyle = "bg-amber-500 hover:bg-amber-600 text-white border-amber-800/40 shadow-sm z-10";
+                            subTextCls = "text-amber-50";
+                            badgeHtml = `<span class="inline-flex items-center gap-0.5 text-[8.5px] font-black px-1 py-0.2 rounded bg-white text-amber-700 uppercase flex-shrink-0"><span class="w-1.5 h-1.5 rounded-full bg-amber-600 animate-pulse"></span>LIVE</span>`;
+                          } else if (isCompleted) {
+                            tileStyle = "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-900/30 shadow-sm";
+                            subTextCls = "text-emerald-100";
+                            badgeHtml = m.scores
+                              ? `<span class="text-[9px] font-mono font-black px-1.5 py-0.2 rounded bg-white/20 text-white flex-shrink-0">${this.escapeHtml(m.scores)}</span>`
+                              : `<span class="text-[8.5px] font-black px-1 py-0.2 rounded bg-white/20 text-white flex-shrink-0">✓</span>`;
+                          } else if (item.category === "Pre Agonistica") {
+                            tileStyle = "bg-purple-700 hover:bg-purple-800 text-white border-purple-950/30 shadow-sm";
+                          } else if (item.category === "SAT") {
+                            tileStyle = "bg-[#b8463f] hover:bg-[#9e3832] text-white border-[#7c2722]/40 shadow-sm";
+                          }
+
+                          const safeTypeJs = String(item.type || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+                          const safeGroupJs = String(item.groupKey !== undefined ? item.groupKey : item.roundIndex).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+                          const safeMatchIdJs = String(m.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+                          const safeCatJs = String(item.category || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+                          const tooltipText = `${p1Full} vs ${p2Full} • ${timeShort} • ${item.category}${isCompleted && m.scores ? ` (${m.scores})` : ''}`;
+
+                          return `
+                            <button type="button"
+                              onclick="app.openScheduleMatchDetailModal('${safeTypeJs}', '${safeGroupJs}', '${safeMatchIdJs}', '${safeCatJs}')"
+                              title="${this.escapeHtml(tooltipText)}"
+                              style="left: calc(${leftPct.toFixed(4)}% + 2px); width: calc(${widthPct.toFixed(4)}% - 4px); top: ${topPx}px; height: ${tileHeightPx}px;"
+                              class="absolute rounded-md border px-2 py-1 text-left flex flex-col justify-between overflow-hidden transition cursor-pointer z-10 ${tileStyle}">
+                              <div class="flex items-start justify-between gap-1 min-w-0">
+                                <div class="min-w-0 leading-tight">
+                                  <div class="text-[11px] font-black truncate">${this.escapeHtml(p1Short)}</div>
+                                  <div class="text-[10.5px] font-bold truncate opacity-95">${this.escapeHtml(p2Short)}</div>
+                                </div>
+                                ${badgeHtml}
+                              </div>
+                              <div class="flex items-center justify-between gap-1 text-[9.5px] font-mono font-bold ${subTextCls} leading-none pt-0.5">
+                                <span class="truncate">${timeShort}</span>
+                                ${(isCompleted || isLive || isUserMatch) ? `<span class="text-[8.5px] font-sans font-extrabold uppercase opacity-90 flex-shrink-0">${catShort}</span>` : ''}
+                              </div>
+                            </button>
+                          `;
+                        }).join('')}
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    openScheduleMatchDetailModal(type, groupKeyOrRound, matchId, category) {
+      const contentEl = document.getElementById("schedule-match-detail-content");
+      if (!contentEl) return;
+
+      const allMatches = this.getAllMatches();
+      const found = allMatches.find(item =>
+        item.match && item.match.id === matchId && (!category || item.category === category)
+      ) || allMatches.find(item => item.match && item.match.id === matchId);
+
+      if (!found) {
+        this.showToast("Partita non trovata.", "warning");
+        return;
+      }
+
+      const m = found.match;
+      const p1 = this.tournamentManager.getPlayer(m.player1Id);
+      const p2 = this.tournamentManager.getPlayer(m.player2Id);
+      const p1Name = p1 ? p1.name : (m.player1Id || "In attesa");
+      const p2Name = p2 ? p2.name : (m.player2Id || "In attesa");
+      const timeRange = m.dateTime ? this.formatMatchTimeRange(m.dateTime, found.category) : null;
+      const formatInfo = this.getCategoryFormatInfo(found.category);
+      const dateLong = m.dateTime ? this.formatLongDayDate(m.dateTime.substring(0, 10)) : "Data da definire";
+      const structTag = m.court ? this.getCourtStructureTag(m.court) : "";
+
+      const isLive = m.status === "in_corso";
+      const isCompleted = m.status === "completato";
+      const isAdminEditable = !!(this.isAdmin && !this.viewAsUser);
+
+      const safeType = String(found.type || type || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      const safeGroup = String(found.groupKey !== undefined ? found.groupKey : (found.roundIndex !== undefined ? found.roundIndex : groupKeyOrRound)).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      const safeMatchId = String(m.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      const safeCat = String(found.category || category || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      const safeP1Id = p1 ? String(p1.id).replace(/\\/g, "\\\\").replace(/'/g, "\\'") : "";
+      const safeP2Id = p2 ? String(p2.id).replace(/\\/g, "\\\\").replace(/'/g, "\\'") : "";
+
+      const statusBadge = isLive
+        ? `<span class="inline-flex items-center gap-1 bg-amber-500 text-white text-[10px] font-black px-2.5 py-0.5 rounded-full"><span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span> Live in Corso</span>`
+        : isCompleted
+          ? `<span class="bg-emerald-500 text-white text-[10px] font-black px-2.5 py-0.5 rounded-full">Terminato</span>`
+          : `<span class="bg-yellow-400 text-blue-950 text-[10px] font-black px-2.5 py-0.5 rounded-full">In Programma</span>`;
+
+      contentEl.innerHTML = `
+        <!-- Header Modale -->
+        <div class="bg-gradient-to-r from-slate-950 via-blue-950 to-indigo-950 text-white p-4 sm:p-5 flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap mb-1">
+              <span class="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-white/15 text-yellow-300 border border-yellow-400/30">${this.escapeHtml(found.category)}</span>
+              ${statusBadge}
+            </div>
+            <h3 class="text-base sm:text-lg font-black tracking-tight truncate">${this.escapeHtml(found.phase)}</h3>
+            <p class="text-[11px] text-blue-200 font-medium mt-0.5">${formatInfo.shortDuration} • ${formatInfo.subtitle || ''}</p>
+          </div>
+          <button type="button" onclick="app.closeModal('modal-schedule-match-detail')" class="text-blue-200 hover:text-white bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer flex-shrink-0">
+            Chiudi
+          </button>
+        </div>
+
+        <!-- Corpo -->
+        <div class="p-4 sm:p-5 space-y-4">
+          <!-- Info Orario & Campo -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div class="bg-blue-50/70 border border-blue-200 rounded-xl p-3">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-blue-800 block">Data & Orario</span>
+              <span class="text-xs font-black text-slate-900 block mt-0.5">${this.escapeHtml(dateLong)}</span>
+              <span class="text-sm font-mono font-black text-blue-900 block">${timeRange ? timeRange.range : 'Orario da definire'}</span>
+            </div>
+            <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 block">Campo</span>
+              <span class="text-sm font-black text-slate-900 block mt-0.5">${this.escapeHtml(m.court || 'Da definire')}</span>
+              ${structTag ? `<span class="text-[11px] font-semibold text-emerald-800 block">${structTag}</span>` : ''}
+            </div>
+          </div>
+
+          <!-- Atleti & Punteggio -->
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-sm font-black text-gray-950 truncate">${this.escapeHtml(p1Name)}</span>
+                ${p1 && p1.ranking ? `<span class="text-[10px] font-mono bg-white border border-gray-200 text-gray-600 px-1.5 py-0.2 rounded">${this.escapeHtml(p1.ranking)}</span>` : ''}
+              </div>
+              <div class="flex items-center gap-2 flex-shrink-0">
+                ${m.games1 !== null && m.games1 !== undefined ? `<span class="font-mono font-black text-sm bg-blue-950 text-yellow-300 px-2 py-0.5 rounded-lg">${m.games1}</span>` : ''}
+                ${p1 ? `<button type="button" onclick="app.closeModal('modal-schedule-match-detail'); app.openPlayerDetailModal('${safeP1Id}', '${safeCat}')" class="text-[10.5px] font-bold text-blue-700 hover:text-blue-900 bg-white hover:bg-blue-50 border border-blue-200 px-2 py-1 rounded-lg cursor-pointer">Scheda</button>` : ''}
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <div class="flex-1 h-px bg-slate-200"></div>
+              <span class="text-[10px] font-black text-slate-400 tracking-widest">VS</span>
+              <div class="flex-1 h-px bg-slate-200"></div>
+            </div>
+
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-sm font-black text-gray-950 truncate">${this.escapeHtml(p2Name)}</span>
+                ${p2 && p2.ranking ? `<span class="text-[10px] font-mono bg-white border border-gray-200 text-gray-600 px-1.5 py-0.2 rounded">${this.escapeHtml(p2.ranking)}</span>` : ''}
+              </div>
+              <div class="flex items-center gap-2 flex-shrink-0">
+                ${m.games2 !== null && m.games2 !== undefined ? `<span class="font-mono font-black text-sm bg-blue-950 text-yellow-300 px-2 py-0.5 rounded-lg">${m.games2}</span>` : ''}
+                ${p2 ? `<button type="button" onclick="app.closeModal('modal-schedule-match-detail'); app.openPlayerDetailModal('${safeP2Id}', '${safeCat}')" class="text-[10.5px] font-bold text-blue-700 hover:text-blue-900 bg-white hover:bg-blue-50 border border-blue-200 px-2 py-1 rounded-lg cursor-pointer">Scheda</button>` : ''}
+              </div>
+            </div>
+
+            ${isCompleted && m.scores ? `
+              <div class="mt-2 pt-2 border-t border-slate-200 text-center text-xs font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg py-1.5">
+                Risultato Finale: <strong>${this.escapeHtml(m.scores)}</strong>
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- Azione Calendario (.ics) per tutti -->
+          ${m.dateTime ? `
+            <button type="button" onclick="app.downloadMatchIcs('${safeMatchId}', '${safeCat}')" class="w-full py-2.5 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 font-black text-xs transition cursor-pointer flex items-center justify-center gap-2">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+              <span>Aggiungi al Calendario (.ics)</span>
+            </button>
+          ` : ''}
+
+          <!-- Azioni Rapide Admin -->
+          ${isAdminEditable ? `
+            <div class="pt-3 border-t border-gray-200 space-y-2">
+              <span class="text-[10px] font-black uppercase tracking-wider text-slate-500 block">Azioni Direzione Torneo</span>
+              <button type="button" onclick="app.closeModal('modal-schedule-match-detail'); app.openScoreModalForMatch('${safeType}', '${safeGroup}', '${safeMatchId}', '${safeCat}')" class="w-full py-2.5 px-4 rounded-xl ${isCompleted ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300' : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow'} font-black text-xs transition cursor-pointer flex items-center justify-center gap-1.5">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                <span>${isCompleted ? `Modifica Risultato (${this.escapeHtml(m.scores || '')})` : 'Inserisci Risultato'}</span>
+              </button>
+              <div class="grid grid-cols-3 gap-2">
+                <button type="button" onclick="app.closeModal('modal-schedule-match-detail'); app.openScheduleMatchModal('${safeType}', '${safeGroup}', '${safeMatchId}', '${safeCat}')" class="py-2 px-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-bold text-xs transition cursor-pointer">
+                  Orario / Campo
+                </button>
+                <button type="button" onclick="app.closeModal('modal-schedule-match-detail'); app.removeMatchSchedule('${safeType}', '${safeGroup}', '${safeMatchId}', '${safeCat}')" class="py-2 px-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs transition cursor-pointer">
+                  Libera Slot
+                </button>
+                <button type="button" onclick="app.closeModal('modal-schedule-match-detail'); app.deleteMatch('${safeType}', '${safeGroup}', '${safeMatchId}', '${safeCat}')" class="py-2 px-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs transition cursor-pointer">
+                  Elimina
+                </button>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+
+      this.openModal("modal-schedule-match-detail");
+    }
+
     renderScheduleView() {
       const container = document.getElementById("schedule-container");
       if (!container) return;
@@ -1342,67 +1781,96 @@
               </div>
             </div>
 
-            <!-- Date del Fine Settimana (Sabato, Domenica ed eventuale Lunedì) -->
-            <div class="bg-blue-900/50 p-4 rounded-xl border border-yellow-400/60 shadow-md flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
-              <div class="flex items-center gap-3 flex-wrap">
-                <span class="font-black text-yellow-300 flex items-center gap-1.5 text-xs sm:text-sm">
-                  <svg class="w-4 h-4 text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                  Scegli Date Weekend:
-                </span>
-
-                <!-- Tastino Sabato Giallo -->
-                <div onclick="app.openDatePicker('admin-weekend-sat', event)" title="Clicca per aprire il calendario e cambiare la data di Sabato" class="relative flex items-center gap-2 bg-yellow-400 hover:bg-yellow-300 text-blue-950 px-3 py-1.5 rounded-xl border-2 border-yellow-300 shadow-sm font-black cursor-pointer transition select-none">
-                  <svg class="w-4 h-4 text-blue-950 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                  <span class="text-xs uppercase tracking-wide font-black select-none">Sabato:</span>
-                  <span class="text-xs px-2.5 py-1 bg-yellow-300 hover:bg-yellow-200 border border-yellow-600 rounded-lg text-blue-950 font-black shadow-xs select-none inline-flex items-center gap-1.5">
-                    <span class="select-none">${satDate ? this.formatDate(satDate) : 'Imposta Data'}</span>
-                    <svg class="w-3.5 h-3.5 text-blue-950/70 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            <!-- Date del Fine Settimana (Sabato, Domenica ed eventuali Giorni Extra) -->
+            <div class="bg-blue-900/50 p-4 rounded-xl border border-yellow-400/60 shadow-md space-y-3 text-xs">
+              <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 flex-wrap">
+                  <span class="font-black text-yellow-300 flex items-center gap-1.5 text-xs sm:text-sm">
+                    <svg class="w-4 h-4 text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    Scegli Date Weekend:
                   </span>
-                  <input type="date" id="admin-weekend-sat" value="${satDate || ''}" onchange="app.setWeekendDates(this.value, null); this.blur();" onfocus="this.blur();" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10 pointer-events-none">
-                </div>
 
-                <!-- Tastino Domenica Giallo -->
-                <div onclick="app.openDatePicker('admin-weekend-sun', event)" title="Clicca per aprire il calendario e cambiare la data di Domenica" class="relative flex items-center gap-2 bg-yellow-400 hover:bg-yellow-300 text-blue-950 px-3 py-1.5 rounded-xl border-2 border-yellow-300 shadow-sm font-black cursor-pointer transition select-none">
-                  <svg class="w-4 h-4 text-blue-950 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                  <span class="text-xs uppercase tracking-wide font-black select-none">Domenica:</span>
-                  <span class="text-xs px-2.5 py-1 bg-yellow-300 hover:bg-yellow-200 border border-yellow-600 rounded-lg text-blue-950 font-black shadow-xs select-none inline-flex items-center gap-1.5">
-                    <span class="select-none">${sunDate ? this.formatDate(sunDate) : 'Imposta Data'}</span>
-                    <svg class="w-3.5 h-3.5 text-blue-950/70 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                  </span>
-                  <input type="date" id="admin-weekend-sun" value="${sunDate || ''}" onchange="app.setWeekendDates(null, this.value); this.blur();" onfocus="this.blur();" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10 pointer-events-none">
-                </div>
+                  <!-- Tastino Sabato Giallo -->
+                  <label for="admin-weekend-sat" title="Clicca per aprire il calendario e cambiare la data di Sabato" class="relative flex items-center gap-2 bg-yellow-400 hover:bg-yellow-300 text-blue-950 px-3 py-1.5 rounded-xl border-2 border-yellow-300 shadow-sm font-black cursor-pointer transition select-none">
+                    <svg class="w-4 h-4 text-blue-950 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    <span class="text-xs uppercase tracking-wide font-black select-none">Sabato:</span>
+                    <span class="text-xs px-2.5 py-1 bg-yellow-300 hover:bg-yellow-200 border border-yellow-600 rounded-lg text-blue-950 font-black shadow-xs select-none inline-flex items-center gap-1.5">
+                      <span class="select-none">${satDate ? this.formatDate(satDate) : 'Imposta Data'}</span>
+                      <svg class="w-3.5 h-3.5 text-blue-950/70 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    </span>
+                    <input type="date" id="admin-weekend-sat" value="${satDate || ''}" onclick="try{if(typeof this.showPicker==='function')this.showPicker();}catch(e){}" onchange="if(this.value) app.setWeekendDates(this.value, null);" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10">
+                  </label>
 
-                ${extraDayEntries.map((ed, idx) => `
-                  <!-- Tastino Giorno Extra Giallo -->
-                  <div class="flex items-center gap-1.5 bg-yellow-400 text-blue-950 px-3 py-1.5 rounded-xl border-2 border-yellow-300 shadow-sm font-black select-none">
-                    <div onclick="app.openDatePicker('admin-weekend-extra-${idx}', event)" title="Clicca per aprire il calendario e cambiare questa data extra" class="relative flex items-center gap-2 cursor-pointer">
-                      <svg class="w-4 h-4 text-blue-950 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                      <span class="text-xs uppercase tracking-wide font-black select-none">${ed.titleLabel}:</span>
-                      <span class="text-xs px-2.5 py-1 bg-yellow-300 hover:bg-yellow-200 border border-yellow-600 rounded-lg text-blue-950 font-black shadow-xs select-none inline-flex items-center gap-1.5">
-                        <span class="select-none">${this.formatDate(ed.date)}</span>
-                        <svg class="w-3.5 h-3.5 text-blue-950/70 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                      </span>
-                      <input type="date" id="admin-weekend-extra-${idx}" value="${ed.date}" onchange="app.updateExtraWeekendDate('${ed.date}', this.value); this.blur();" onfocus="this.blur();" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10 pointer-events-none">
+                  <!-- Tastino Domenica Giallo -->
+                  <label for="admin-weekend-sun" title="Clicca per aprire il calendario e cambiare la data di Domenica" class="relative flex items-center gap-2 bg-yellow-400 hover:bg-yellow-300 text-blue-950 px-3 py-1.5 rounded-xl border-2 border-yellow-300 shadow-sm font-black cursor-pointer transition select-none">
+                    <svg class="w-4 h-4 text-blue-950 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    <span class="text-xs uppercase tracking-wide font-black select-none">Domenica:</span>
+                    <span class="text-xs px-2.5 py-1 bg-yellow-300 hover:bg-yellow-200 border border-yellow-600 rounded-lg text-blue-950 font-black shadow-xs select-none inline-flex items-center gap-1.5">
+                      <span class="select-none">${sunDate ? this.formatDate(sunDate) : 'Imposta Data'}</span>
+                      <svg class="w-3.5 h-3.5 text-blue-950/70 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    </span>
+                    <input type="date" id="admin-weekend-sun" value="${sunDate || ''}" onclick="try{if(typeof this.showPicker==='function')this.showPicker();}catch(e){}" onchange="if(this.value) app.setWeekendDates(null, this.value);" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10">
+                  </label>
+
+                  ${extraDayEntries.map((ed, idx) => `
+                    <!-- Tastino Giorno Extra Giallo -->
+                    <div class="flex items-center gap-1.5 bg-yellow-400 text-blue-950 px-3 py-1.5 rounded-xl border-2 border-yellow-300 shadow-sm font-black select-none">
+                      <label for="admin-weekend-extra-${idx}" title="Clicca per aprire il calendario e cambiare questa data extra" class="relative flex items-center gap-2 cursor-pointer">
+                        <svg class="w-4 h-4 text-blue-950 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                        <span class="text-xs uppercase tracking-wide font-black select-none">${ed.titleLabel}:</span>
+                        <span class="text-xs px-2.5 py-1 bg-yellow-300 hover:bg-yellow-200 border border-yellow-600 rounded-lg text-blue-950 font-black shadow-xs select-none inline-flex items-center gap-1.5">
+                          <span class="select-none">${this.formatDate(ed.date)}</span>
+                          <svg class="w-3.5 h-3.5 text-blue-950/70 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                        </span>
+                        <input type="date" id="admin-weekend-extra-${idx}" value="${ed.date}" onclick="try{if(typeof this.showPicker==='function')this.showPicker();}catch(e){}" onchange="if(this.value) app.updateExtraWeekendDate('${ed.date}', this.value);" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10">
+                      </label>
+                      <button type="button" onclick="app.removeExtraWeekendDate('${ed.date}')" title="Rimuovi ${ed.titleLabel} da questo weekend" class="ml-0.5 w-5 h-5 rounded-md bg-blue-950/15 hover:bg-rose-600 hover:text-white text-blue-950 flex items-center justify-center text-xs font-black transition cursor-pointer">✕</button>
                     </div>
-                    <button type="button" onclick="app.removeExtraWeekendDate('${ed.date}')" title="Rimuovi ${ed.titleLabel} da questo weekend" class="ml-0.5 w-5 h-5 rounded-md bg-blue-950/15 hover:bg-rose-600 hover:text-white text-blue-950 flex items-center justify-center text-xs font-black transition cursor-pointer">✕</button>
-                  </div>
-                `).join('')}
+                  `).join('')}
 
-                <!-- Aggiungi Giorno Extra Flessibile -->
-                <div onclick="app.openDatePicker('admin-weekend-add-extra', event)" title="Aggiungi una giornata infrasettimanale o festiva a questo weekend" class="relative bg-white/15 hover:bg-white/25 text-yellow-300 font-black text-xs px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1 border border-yellow-400/50 select-none">
-                  <span>+ Giorno Extra</span>
-                  <input type="date" id="admin-weekend-add-extra" value="" onchange="if(this.value){ app.addExtraWeekendDate(this.value); this.value=''; } this.blur();" onfocus="this.blur();" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10 pointer-events-none">
+                  <!-- Aggiungi Giorno Extra (pannello stabile anti-chiusura) -->
+                  <button type="button" onclick="app.toggleAddExtraDayPicker()" title="Aggiungi una giornata infrasettimanale o festiva a questo weekend" class="${this.showAddExtraDayPicker ? 'bg-yellow-400 text-blue-950 border-yellow-300 shadow' : 'bg-white/15 hover:bg-white/25 text-yellow-300 border-yellow-400/50'} font-black text-xs px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1 border select-none">
+                    <span>${this.showAddExtraDayPicker ? '✕ Chiudi Extra' : '+ Giorno Extra'}</span>
+                  </button>
+
+                  <!-- Tasto Prossimo Weekend Giallo -->
+                  <button type="button" onclick="app.setWeekendToNext()" title="Imposta automaticamente al prossimo fine settimana" class="bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black text-xs px-3.5 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 shadow border-2 border-yellow-300 select-none">
+                    <svg class="w-3.5 h-3.5 text-blue-950" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
+                    <span class="select-none">Prossimo Weekend</span>
+                  </button>
                 </div>
+                <div class="text-[11px] text-yellow-200/90 font-medium select-none">
+                  Le date scelte aggiornano calendario e pianificazione.
+                </div>
+              </div>
 
-                <!-- Tasto Prossimo Weekend Giallo -->
-                <button onclick="app.setWeekendToNext()" title="Imposta automaticamente al prossimo fine settimana" class="bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black text-xs px-3.5 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 shadow border-2 border-yellow-300 select-none">
-                  <svg class="w-3.5 h-3.5 text-blue-950" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
-                  <span class="select-none">Prossimo Weekend</span>
-                </button>
-              </div>
-              <div class="text-[11px] text-yellow-200/90 font-medium select-none">
-                Le date scelte aggiornano i tasti del calendario e le partite sui campi.
-              </div>
+              ${this.showAddExtraDayPicker ? (() => {
+                const suggestedDates = [
+                  satDate ? this.addDaysToIsoDate(satDate, -1) : null, // Venerdì
+                  sunDate ? this.addDaysToIsoDate(sunDate, 1) : null,  // Lunedì
+                  sunDate ? this.addDaysToIsoDate(sunDate, 2) : null   // Martedì
+                ].filter(d => d && d !== satDate && d !== sunDate && !extraDates.includes(d));
+                const defaultExtraVal = suggestedDates[0] || (sunDate ? this.addDaysToIsoDate(sunDate, 1) : this.formatIsoDateLocal(new Date()));
+                return `
+                  <div class="bg-slate-950/75 border border-yellow-400/50 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="text-[11px] font-black text-yellow-300 mr-1">Scelta rapida:</span>
+                      ${suggestedDates.map(d => `
+                        <button type="button" onclick="app.confirmAddExtraWeekendDate('${d}')" class="text-[11px] font-bold bg-yellow-400/20 hover:bg-yellow-400 text-yellow-200 hover:text-blue-950 border border-yellow-400/50 px-2.5 py-1 rounded-lg transition cursor-pointer">
+                          + ${this.getWeekdayTitleLabel(d)} (${this.formatDayDate(d)})
+                        </button>
+                      `).join('')}
+                    </div>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="text-[11px] text-blue-200 font-semibold">Altra data:</span>
+                      <input type="date" id="admin-weekend-add-extra-input" value="${defaultExtraVal}" class="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-white text-slate-900 border border-yellow-400 focus:outline-none focus:ring-2 focus:ring-yellow-400">
+                      <button type="button" onclick="app.confirmAddExtraWeekendDate()" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs px-3 py-1.5 rounded-lg shadow transition cursor-pointer">
+                        Aggiungi
+                      </button>
+                    </div>
+                  </div>
+                `;
+              })() : ''}
             </div>
           </div>
         `;
@@ -1516,6 +1984,15 @@
             </div>
 
             <div class="no-print flex flex-wrap items-center gap-2">
+              <!-- Switcher Vista Griglia Campi (Wansport) / Schede -->
+              <div class="inline-flex items-center bg-slate-200/80 p-0.5 rounded-xl border border-slate-300/70">
+                <button type="button" onclick="app.setScheduleLayoutMode('grid')" class="text-[11px] font-black px-2.5 py-1 rounded-lg transition cursor-pointer flex items-center gap-1 ${(this.scheduleLayoutMode || 'grid') === 'grid' ? 'bg-blue-950 text-yellow-300 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
+                  <span>Griglia Campi</span>
+                </button>
+                <button type="button" onclick="app.setScheduleLayoutMode('cards')" class="text-[11px] font-black px-2.5 py-1 rounded-lg transition cursor-pointer flex items-center gap-1 ${this.scheduleLayoutMode === 'cards' ? 'bg-blue-950 text-yellow-300 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
+                  <span>Schede</span>
+                </button>
+              </div>
               ${dayMatches.length > 0 && this.isAdmin && !this.viewAsUser ? `
                 <button type="button" onclick="app.copyScheduleForWhatsApp()" title="Copia il programma del giorno formattato per WhatsApp" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold px-3 py-1.5 rounded-xl border border-emerald-300 shadow-2xs transition cursor-pointer flex items-center gap-1.5">
                   <svg class="w-3.5 h-3.5 text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
@@ -1540,15 +2017,19 @@
             </div>
           </div>
 
-          <!-- GRIGLIA DEGLI 8 CAMPI (CAMPI 0-7) -->
-          <div class="schedule-courts-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          ${(this.scheduleLayoutMode || 'grid') === 'grid'
+            ? this.renderScheduleWansportGridHtml(courtsList, dayMatches, activeDayDate, dayLabel)
+            : ''}
+
+          <!-- GRIGLIA SCHEDE DEGLI 8 CAMPI (VISIBILE IN MODALITÀ SCHEDE O IN STAMPA A4) -->
+          <div class="${(this.scheduleLayoutMode || 'grid') === 'grid' ? 'print-only' : ''} schedule-courts-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             ${courtsList.map(court => {
               const courtId = (court.name || "").toLowerCase().replace(/[^a-z0-9]/g, '-');
               const courtMatches = dayMatches.filter(item => this.isMatchOnCourt(item.match, court))
                 .sort((a, b) => new Date(a.match.dateTime) - new Date(b.match.dateTime));
 
               return `
-                <div id="court-card-${courtId}" class="schedule-court-card ${courtMatches.length === 0 ? 'schedule-empty-court' : ''} bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden flex flex-col justify-between transition-all hover:shadow-md">
+                <div id="${(this.scheduleLayoutMode || 'grid') === 'grid' ? 'print-court-card-' : 'court-card-'}${courtId}" class="schedule-court-card ${courtMatches.length === 0 ? 'schedule-empty-court' : ''} bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden flex flex-col justify-between transition-all hover:shadow-md">
                   
                   <!-- Intestazione Campo -->
                   <div class="p-3.5 bg-gradient-to-r from-slate-900 to-blue-950 text-white flex items-center justify-between border-b border-slate-800">
@@ -1929,6 +2410,19 @@
 
       html += `</div>`;
       container.innerHTML = html;
+
+      // Auto-scroll orizzontale su smartphone verso l'orario del primo incontro della giornata
+      const gridScrollEl = document.getElementById("schedule-wansport-scroll");
+      const meta = this._scheduleGridScrollMeta;
+      if (gridScrollEl && meta && meta.earliestMatchMin !== null && gridScrollEl.scrollWidth > gridScrollEl.clientWidth) {
+        if (this._lastAutoScrolledScheduleKey !== meta.key) {
+          this._lastAutoScrolledScheduleKey = meta.key;
+          const targetMin = Math.max(meta.startMinTotal, meta.earliestMatchMin - 30);
+          const ratio = (targetMin - meta.startMinTotal) / Math.max(60, meta.totalSpanMin);
+          const targetLeft = Math.max(0, Math.round(ratio * gridScrollEl.scrollWidth) - 16);
+          gridScrollEl.scrollLeft = targetLeft;
+        }
+      }
 
       // Ricollega ricerca calendario preservando focus e cursore (evita chiusura tastiera mobile)
       const searchInput = document.getElementById("schedule-search-input");

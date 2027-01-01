@@ -48,7 +48,7 @@
   <!-- Canvas Confetti per celebrazione finale -->
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
 
-  <link rel="stylesheet" href="css/styles.css?v=1.5.9">
+  <link rel="stylesheet" href="css/styles.css?v=1.6.0">
   <link rel="apple-touch-startup-image" href="assets/logo.jpg">
   <script>
     window._splashStartTime = Date.now();
@@ -1736,6 +1736,17 @@
     </div>
   </div>
 
+  <!-- ======================================================== -->
+  <!-- MODALE: DETTAGLIO PARTITA DA GRIGLIA CALENDARIO -->
+  <!-- ======================================================== -->
+  <div id="modal-schedule-match-detail" onclick="if(event.target === this) app.closeModal('modal-schedule-match-detail')" class="fixed inset-0 bg-slate-950/75 modal-backdrop z-50 hidden items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-gray-200 max-h-[92vh] flex flex-col overflow-hidden">
+      <div id="schedule-match-detail-content" class="overflow-y-auto flex-grow">
+        <!-- Popolato dinamicamente da app.openScheduleMatchDetailModal() -->
+      </div>
+    </div>
+  </div>
+
   <!-- BARRA DI NAVIGAZIONE MOBILE IN BASSO (STILE APP NATIVA PER SMARTPHONE) -->
   <nav id="mobile-bottom-nav" class="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-950/95 backdrop-blur-md border-t border-yellow-400/30 text-white shadow-2xl safe-bottom">
     <div class="flex items-center justify-around text-center px-1 py-1 sm:py-1.5">
@@ -1816,12 +1827,12 @@
   <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-database-compat.js"></script>
 
   <!-- Script Applicazione -->
-  <script src="js/data-seed.js?v=1.5.9"></script>
-  <script src="js/tournament.js?v=1.5.9"></script>
-  <script src="js/app.js?v=1.5.9"></script>
-  <script src="js/firebase-sync.js?v=1.5.9"></script>
-  <script src="js/accounts.js?v=1.5.9"></script>
-  <script src="js/schedule.js?v=1.5.9"></script>
-  <script src="js/planner.js?v=1.5.9"></script>
+  <script src="js/data-seed.js?v=1.6.0"></script>
+  <script src="js/tournament.js?v=1.6.0"></script>
+  <script src="js/app.js?v=1.6.0"></script>
+  <script src="js/firebase-sync.js?v=1.6.0"></script>
+  <script src="js/accounts.js?v=1.6.0"></script>
+  <script src="js/schedule.js?v=1.6.0"></script>
+  <script src="js/planner.js?v=1.6.0"></script>
 </body>
 </html>

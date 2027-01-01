@@ -1,6 +1,6 @@
 {
-  "version": "1.5.9",
-  "buildTime": 1798829600000,
-  "releasedAt": "2027-01-01T19:40:00+01:00",
-  "notes": "Ottimizzazione campi intelligente: strutture riscaldate (0-1, 3-4, 5-6-7) con priorità ai buchi di riscaldamento, accoppiamento automatico partite 1h30+1h30 in blocchi 3h e zero mezz'ore orfane"
+  "version": "1.6.0",
+  "buildTime": 1798830800000,
+  "releasedAt": "2027-01-01T19:55:00+01:00",
+  "notes": "Fix selettore '+ Giorno Extra' e date weekend (niente più chiusura immediata) + nuovo Calendario grafico orizzontale stile Wansport per tutti gli 8 campi con modale dettagli/azioni rapide"
 }
