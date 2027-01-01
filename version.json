@@ -1,6 +1,6 @@
 {
-  "version": "1.5.4",
-  "buildTime": 1798823047000,
-  "releasedAt": "2027-01-01T18:04:07+01:00",
-  "notes": "Pacchetto A: rimozione doppi submit, fix Elimina Weekend sicuro (preserva storico), backup/ripristino completo, ricerca calendario senza perdita focus, toast mobile, privacy data-seed"
+  "version": "1.5.5",
+  "buildTime": 1798825200000,
+  "releasedAt": "2027-01-01T18:40:00+01:00",
+  "notes": "Pacchetto B (1-3): Prossima Partita intelligente con fasce orarie e Aggiungi al Calendario (.ics), Bacheca Avvisi del Circolo in tempo reale, Scheda Atleta cliccabile dalla Classifica"
 }

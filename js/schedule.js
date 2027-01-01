@@ -1072,16 +1072,30 @@
       // Elenco 8 campi ufficiali del Momy Sport Village (Campi 0-7)
       const courtsList = this.getCourtsList();
 
-      // Partite dell'utente attualmente collegato (Utente in Evidenza)
+      // Partite dell'utente attualmente collegato (Utente in Evidenza: solo prossime / live)
       const userMatches = this.user ? this.getUserMatches(this.user) : [];
+      const upcomingUserMatches = userMatches
+        .filter(item => item.match && item.match.status !== "completato")
+        .sort((a, b) => {
+          if (a.match.status === "in_corso" && b.match.status !== "in_corso") return -1;
+          if (b.match.status === "in_corso" && a.match.status !== "in_corso") return 1;
+          if (a.match.dateTime && b.match.dateTime) return new Date(a.match.dateTime) - new Date(b.match.dateTime);
+          if (a.match.dateTime) return -1;
+          if (b.match.dateTime) return 1;
+          return 0;
+        });
+      const completedUserMatches = userMatches.filter(item => item.match && item.match.status === "completato");
+      const currentPlayerObj = this.user ? this.getCurrentPlayer() : null;
+      const safeCurrentPlayerId = currentPlayerObj ? String(currentPlayerObj.id).replace(/\\/g, "\\\\").replace(/'/g, "\\'") : "";
+      const safeCurrentPlayerCat = currentPlayerObj ? String(this.tournamentManager.getPlayerCategory(currentPlayerObj) || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'") : "";
 
       let html = `<div class="space-y-6">`;
 
       // ========================================================
-      // SEZIONE 1: UTENTE IN EVIDENZA (IL PROPRIO INCONTRO)
+      // SEZIONE 1: UTENTE IN EVIDENZA (PROSSIMI INCONTRI + EXPORT .ICS)
       // ========================================================
       if (this.user) {
-        if (userMatches.length > 0) {
+        if (upcomingUserMatches.length > 0) {
           html += `
             <div class="no-print bg-gradient-to-br from-slate-950 via-blue-950 to-indigo-950 rounded-2xl p-5 sm:p-6 text-white shadow-xl border-2 border-yellow-400 space-y-4">
               
@@ -1090,24 +1104,29 @@
                   <span class="w-3 h-3 rounded-full bg-yellow-400 animate-pulse shadow-xs"></span>
                   <div>
                     <span class="text-[10.5px] font-black uppercase tracking-wider text-yellow-300 block">In Evidenza per il Tuo Account</span>
-                    <h3 class="text-lg sm:text-xl font-black text-white tracking-tight">Il Tuo Incontro in Programma</h3>
+                    <h3 class="text-lg sm:text-xl font-black text-white tracking-tight">${upcomingUserMatches.length > 1 ? 'I Tuoi Prossimi Incontri' : 'Il Tuo Prossimo Incontro'}</h3>
                   </div>
                 </div>
 
-                <div class="flex items-center gap-2 self-start sm:self-auto">
+                <div class="flex items-center gap-2 flex-wrap self-start sm:self-auto">
                   <span class="bg-yellow-400 text-blue-950 text-xs font-black px-3 py-1 rounded-xl shadow-xs">
-                    ${this.user.name || `${this.user.firstName || ''} ${this.user.lastName || ''}`.trim() || 'Tuo Account'}
+                    ${this.escapeHtml(this.user.name || `${this.user.firstName || ''} ${this.user.lastName || ''}`.trim() || 'Tuo Account')}
                   </span>
-                  ${userMatches.length > 1 ? `
+                  ${upcomingUserMatches.length > 1 ? `
                     <span class="text-[11px] font-bold text-blue-200 bg-white/10 px-2 py-0.5 rounded-lg border border-white/20">
-                      ${userMatches.length} partite in programma
+                      ${upcomingUserMatches.length} in programma
                     </span>
+                  ` : ''}
+                  ${completedUserMatches.length > 0 && currentPlayerObj ? `
+                    <button type="button" onclick="app.openPlayerDetailModal('${safeCurrentPlayerId}', '${safeCurrentPlayerCat}')" class="text-[11px] font-bold text-yellow-300 hover:text-blue-950 bg-white/10 hover:bg-yellow-400 px-2.5 py-1 rounded-lg border border-yellow-400/40 transition cursor-pointer">
+                      Storico (${completedUserMatches.length} ${completedUserMatches.length === 1 ? 'giocata' : 'giocate'}) →
+                    </button>
                   ` : ''}
                 </div>
               </div>
 
-              <div class="grid grid-cols-1 ${userMatches.length > 1 ? 'md:grid-cols-2' : ''} gap-3.5">
-                ${userMatches.map(item => {
+              <div class="grid grid-cols-1 ${upcomingUserMatches.length > 1 ? 'md:grid-cols-2' : ''} gap-3.5">
+                ${upcomingUserMatches.map(item => {
                   const m = item.match;
                   const p1 = this.tournamentManager.getPlayer(m.player1Id);
                   const p2 = this.tournamentManager.getPlayer(m.player2Id);
@@ -1119,6 +1138,10 @@
 
                   const hasDateTime = !!m.dateTime;
                   const matchCourt = m.court || "Campo da definire";
+                  const timeRange = hasDateTime ? this.formatMatchTimeRange(m.dateTime, item.category) : null;
+                  const formatInfo = this.getCategoryFormatInfo(item.category);
+                  const safeMatchId = String(m.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+                  const safeCatJs = String(item.category || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
                   let matchDay = null;
                   if (hasDateTime) {
@@ -1140,16 +1163,17 @@
                     <div class="bg-blue-900/40 rounded-xl p-4 border border-yellow-400/50 shadow-inner space-y-3">
                       
                       <div class="flex items-center justify-between text-xs flex-wrap gap-2">
-                        <span class="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-blue-900 text-yellow-300 border border-yellow-400/40">
-                          ${item.phase}
-                        </span>
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <span class="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-blue-900 text-yellow-300 border border-yellow-400/40">
+                            ${item.phase}
+                          </span>
+                          <span class="text-[10px] font-bold text-blue-200 bg-white/10 px-2 py-0.5 rounded border border-white/15">
+                            ${formatInfo.shortDuration}
+                          </span>
+                        </div>
                         ${m.status === 'in_corso' ? `
                           <span class="inline-flex items-center gap-1 bg-amber-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-xs">
                             <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span> Live in Corso
-                          </span>
-                        ` : m.status === 'completato' ? `
-                          <span class="bg-emerald-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-xs">
-                            Terminato (${m.scores || 'Risultato registrato'})
                           </span>
                         ` : `
                           <span class="bg-blue-800 text-blue-200 text-[10px] font-bold px-2 py-0.5 rounded-full border border-blue-600">
@@ -1161,16 +1185,17 @@
                       <!-- Griglia Data & Campo in evidenza -->
                       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         
-                        <!-- Data e Orario -->
+                        <!-- Data e Fascia Oraria -->
                         <div class="bg-slate-900/80 p-3 rounded-xl border border-blue-700/60 flex items-center gap-2.5">
                           <div class="w-8 h-8 rounded-lg bg-yellow-400 text-blue-950 flex items-center justify-center flex-shrink-0 font-bold shadow-xs">
                             <svg class="w-4 h-4 text-blue-950" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                           </div>
                           <div class="min-w-0">
-                            <span class="text-[10px] text-yellow-300 font-extrabold uppercase tracking-wider block">Data & Orario</span>
+                            <span class="text-[10px] text-yellow-300 font-extrabold uppercase tracking-wider block">Data & Fascia Oraria</span>
                             <span class="text-xs sm:text-sm font-black text-white truncate block">
-                              ${hasDateTime ? this.formatScheduleDateTime(m.dateTime) : 'In attesa di orario'}
+                              ${hasDateTime ? `${this.formatScheduleDateTime(m.dateTime, item.category)}` : 'In attesa di orario'}
                             </span>
+                            ${timeRange ? `<span class="text-[10px] text-blue-200 font-semibold block">Durata ${formatInfo.shortDuration} (${timeRange.range})</span>` : ''}
                           </div>
                         </div>
 
@@ -1192,7 +1217,7 @@
                       <!-- Confronto Tu vs Avversario -->
                       <div class="bg-slate-950/70 p-3 rounded-xl border border-slate-800 flex items-center justify-between gap-2">
                         <div class="flex items-center gap-2 truncate max-w-[45%]">
-                          <span class="text-xs sm:text-sm font-black text-yellow-300 truncate">${myName}</span>
+                          <span class="text-xs sm:text-sm font-black text-yellow-300 truncate">${this.escapeHtml(myName)}</span>
                           ${myRank ? `<span class="text-[9px] bg-yellow-400/20 text-yellow-300 px-1 rounded font-mono">${myRank}</span>` : ''}
                           <span class="text-[9px] bg-yellow-400 text-blue-950 font-black px-1.5 py-0.2 rounded uppercase">TU</span>
                         </div>
@@ -1201,18 +1226,26 @@
 
                         <div class="flex items-center gap-2 truncate max-w-[45%] justify-end">
                           ${oppRank ? `<span class="text-[9px] bg-slate-800 text-slate-300 px-1 rounded font-mono">${oppRank}</span>` : ''}
-                          <span class="text-xs sm:text-sm font-bold text-white truncate">${oppName}</span>
+                          <span class="text-xs sm:text-sm font-bold text-white truncate">${this.escapeHtml(oppName)}</span>
                         </div>
                       </div>
 
-                      ${matchCourt && matchCourt !== "Campo da definire" ? `
-                        <div class="pt-1 text-right">
-                          <button onclick="app.scrollToCourt('${matchCourt}', '${matchDay || this.scheduleSelectedDay}')" class="text-xs font-bold text-yellow-300 hover:text-yellow-200 transition underline cursor-pointer inline-flex items-center gap-1">
-                            <span>Visualizza sul tabellone del campo</span>
+                      <!-- Azioni Rapide Genitori/Atleta -->
+                      <div class="pt-1 flex items-center justify-between flex-wrap gap-2">
+                        ${hasDateTime ? `
+                          <button type="button" onclick="app.downloadMatchIcs('${safeMatchId}', '${safeCatJs}')" class="bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black text-xs px-3 py-1.5 rounded-xl shadow-xs transition cursor-pointer inline-flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5 text-blue-950" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                            <span>Aggiungi al Calendario</span>
+                          </button>
+                        ` : '<span></span>'}
+
+                        ${matchCourt && matchCourt !== "Campo da definire" ? `
+                          <button type="button" onclick="app.scrollToCourt('${matchCourt}', '${matchDay || this.scheduleSelectedDay}')" class="text-xs font-bold text-yellow-300 hover:text-yellow-200 transition underline cursor-pointer inline-flex items-center gap-1">
+                            <span>Vai al campo</span>
                             <span>&darr;</span>
                           </button>
-                        </div>
-                      ` : ''}
+                        ` : ''}
+                      </div>
 
                     </div>
                   `;
@@ -1229,16 +1262,26 @@
                   <svg class="w-5 h-5 text-blue-950" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
                 </div>
                 <div>
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-2 flex-wrap">
                     <span class="text-xs font-black text-yellow-300">Profilo Collegato:</span>
-                    <span class="text-xs font-bold text-white">${this.user.name || this.user.firstName || 'Atleta'}</span>
+                    <span class="text-xs font-bold text-white">${this.escapeHtml(this.user.name || this.user.firstName || 'Atleta')}</span>
                   </div>
-                  <p class="text-xs text-blue-200 mt-0.5">Non hai ancora un incontro assegnato in questo turno. Puoi consultare il programma completo degli 8 campi (Campi 0-7) per ${daysJoinE} qui sotto.</p>
+                  <p class="text-xs text-blue-200 mt-0.5">
+                    ${completedUserMatches.length > 0
+                      ? `Nessun nuovo incontro fissato al momento. Hai già completato <strong>${completedUserMatches.length}</strong> ${completedUserMatches.length === 1 ? 'partita' : 'partite'} nel torneo.`
+                      : `Non hai ancora un incontro assegnato in questo turno. Puoi consultare il programma completo degli 8 campi (Campi 0-7) per ${daysJoinE} qui sotto.`}
+                  </p>
                 </div>
               </div>
-              ${this.user.email ? `
-                <span class="text-[10px] text-blue-300 font-mono bg-blue-950/70 px-2.5 py-1 rounded-lg border border-blue-800 self-start sm:self-auto">${this.user.email}</span>
-              ` : ''}
+              <div class="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+                ${currentPlayerObj ? `
+                  <button type="button" onclick="app.openPlayerDetailModal('${safeCurrentPlayerId}', '${safeCurrentPlayerCat}')" class="bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black text-xs px-3 py-1.5 rounded-xl shadow-xs transition cursor-pointer whitespace-nowrap">
+                    La Tua Scheda & Partite →
+                  </button>
+                ` : (this.user.email ? `
+                  <span class="text-[10px] text-blue-300 font-mono bg-blue-950/70 px-2.5 py-1 rounded-lg border border-blue-800">${this.user.email}</span>
+                ` : '')}
+              </div>
             </div>
           `;
         }
@@ -1284,7 +1327,11 @@
                   <svg class="w-4 h-4 text-blue-950" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
                   <span>Crea Nuovo Incontro</span>
                 </button>
-                <button onclick="app.handleClearAllWeekendMatches()" title="Elimina tutte le partite del weekend una volta finito per iniziarne uno nuovo" class="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow transition cursor-pointer flex items-center gap-1.5">
+                <button onclick="app.openAnnouncementModal()" title="Pubblica o modifica un avviso in tempo reale (es. pioggia o spostamento campi)" class="${this.state.tournament?.announcement?.active ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 ring-2 ring-amber-200' : 'bg-white/15 hover:bg-white/25 text-yellow-300 border border-yellow-400/50'} font-black text-xs px-3.5 py-2.5 rounded-xl shadow transition cursor-pointer flex items-center gap-1.5">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/></svg>
+                  <span>${this.state.tournament?.announcement?.active ? 'Avviso Attivo' : 'Avviso Circolo'}</span>
+                </button>
+                <button onclick="app.handleClearAllWeekendMatches()" title="Elimina solo le partite del weekend attivo (preserva lo storico)" class="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow transition cursor-pointer flex items-center gap-1.5">
                   <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                   <span>Elimina Incontri Weekend</span>
                 </button>
@@ -1538,7 +1585,8 @@
                           const m = item.match;
                           const p1 = this.tournamentManager.getPlayer(m.player1Id);
                           const p2 = this.tournamentManager.getPlayer(m.player2Id);
-                          const timeStr = m.dateTime ? new Date(m.dateTime).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '';
+                          const timeRange = m.dateTime ? this.formatMatchTimeRange(m.dateTime, item.category) : null;
+                          const timeStr = timeRange ? timeRange.range : (m.dateTime ? new Date(m.dateTime).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '');
                           const isUserMatch = this.user && this.isMatchForUser(m, this.user);
 
                           const isLive = m.status === 'in_corso';
@@ -1901,7 +1949,25 @@
       }
     }
 
-    formatScheduleDateTime(dateTimeStr) {
+    formatMatchTimeRange(dateTimeStr, category = null) {
+      if (!dateTimeStr || !dateTimeStr.includes("T")) return null;
+      const timePart = dateTimeStr.split("T")[1] || "";
+      const parts = timePart.split(":");
+      const h = parseInt(parts[0], 10);
+      const m = parseInt(parts[1] || "0", 10);
+      if (isNaN(h) || isNaN(m)) return null;
+
+      const durationMinutes = this.getMatchDurationMinutes(category);
+      const endTotal = h * 60 + m + durationMinutes;
+      const endH = Math.floor(endTotal / 60) % 24;
+      const endM = endTotal % 60;
+      const pad = (n) => String(n).padStart(2, "0");
+      const start = `${pad(h)}:${pad(m)}`;
+      const end = `${pad(endH)}:${pad(endM)}`;
+      return { start, end, range: `${start} – ${end}`, durationMinutes };
+    }
+
+    formatScheduleDateTime(dateTimeStr, category = null) {
       if (!dateTimeStr) return "";
       try {
         const d = new Date(dateTimeStr);
@@ -1909,10 +1975,97 @@
         const dayName = d.toLocaleDateString('it-IT', { weekday: 'long' });
         const dayFormatted = dayName.charAt(0).toUpperCase() + dayName.slice(1);
         const dateNum = d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long' });
-        const time = d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
-        return `${dayFormatted} ${dateNum} • ore ${time}`;
+        const timeRange = category ? this.formatMatchTimeRange(dateTimeStr, category) : null;
+        const time = timeRange ? timeRange.range : d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+        return `${dayFormatted} ${dateNum} • ${time}`;
       } catch (e) {
         return dateTimeStr;
+      }
+    }
+
+    downloadMatchIcs(matchId, category = null) {
+      const allMatches = this.getAllMatches();
+      const found = allMatches.find(item => item.match && item.match.id === matchId && (!category || item.category === category))
+        || allMatches.find(item => item.match && item.match.id === matchId);
+
+      if (!found || !found.match || !found.match.dateTime) {
+        this.showToast("Orario dell'incontro non disponibile per il calendario.", "warning");
+        return;
+      }
+
+      const m = found.match;
+      const cat = found.category || category || "Torneo Momy";
+      const startDt = new Date(m.dateTime);
+      if (isNaN(startDt.getTime())) {
+        this.showToast("Data dell'incontro non valida.", "error");
+        return;
+      }
+
+      const durationMin = this.getMatchDurationMinutes(cat);
+      const endDt = new Date(startDt.getTime() + durationMin * 60000);
+      const formatIcsLocal = (dt) => {
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${dt.getFullYear()}${pad(dt.getMonth() + 1)}${pad(dt.getDate())}T${pad(dt.getHours())}${pad(dt.getMinutes())}00`;
+      };
+      const formatIcsUtc = (dt) => {
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${dt.getUTCFullYear()}${pad(dt.getUTCMonth() + 1)}${pad(dt.getUTCDate())}T${pad(dt.getUTCHours())}${pad(dt.getUTCMinutes())}${pad(dt.getUTCSeconds())}Z`;
+      };
+      const escapeIcs = (str) => String(str || "")
+        .replace(/\\/g, "\\\\")
+        .replace(/\r?\n/g, "\\n")
+        .replace(/;/g, "\\;")
+        .replace(/,/g, "\\,");
+
+      const p1 = this.tournamentManager.getPlayer(m.player1Id);
+      const p2 = this.tournamentManager.getPlayer(m.player2Id);
+      const p1Name = p1 ? p1.name : (m.player1Id || "Atleta 1");
+      const p2Name = p2 ? p2.name : (m.player2Id || "Atleta 2");
+      const court = m.court || "Campo da definire";
+      const formatInfo = this.getCategoryFormatInfo(cat);
+
+      const summary = `Torneo Momy: ${p1Name} vs ${p2Name}`;
+      const location = `Momy Sport Village - ${court}`;
+      const description = `Categoria: ${cat}\nFase: ${found.phase}\nCampo: ${court}\nFormula: ${formatInfo.formula}`;
+
+      const icsLines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Torneo Momy//Momy Sport Village//IT",
+        "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH",
+        "BEGIN:VEVENT",
+        `UID:${m.id}@torneo-momy.vercel.app`,
+        `DTSTAMP:${formatIcsUtc(new Date())}`,
+        `DTSTART;TZID=Europe/Rome:${formatIcsLocal(startDt)}`,
+        `DTEND;TZID=Europe/Rome:${formatIcsLocal(endDt)}`,
+        `SUMMARY:${escapeIcs(summary)}`,
+        `LOCATION:${escapeIcs(location)}`,
+        `DESCRIPTION:${escapeIcs(description)}`,
+        "BEGIN:VALARM",
+        "TRIGGER:-PT60M",
+        "ACTION:DISPLAY",
+        `DESCRIPTION:${escapeIcs(`Tra 1 ora: ${summary} (${court})`)}`,
+        "END:VALARM",
+        "END:VEVENT",
+        "END:VCALENDAR"
+      ];
+
+      try {
+        const blob = new Blob([icsLines.join("\r\n")], { type: "text/calendar;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        const dateTag = formatIcsLocal(startDt).replace("T", "_").slice(0, 13);
+        a.href = url;
+        a.download = `Torneo_Momy_${dateTag}.ics`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        this.showToast("Promemoria calendario (.ics) pronto! Aprilo per salvarlo.", "success", 4000);
+      } catch (e) {
+        console.error("Errore generazione file .ics:", e);
+        this.showToast("Impossibile generare il file calendario.", "error");
       }
     }
 

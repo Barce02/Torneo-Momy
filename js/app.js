@@ -9,8 +9,8 @@ function isUserAdmin(email) {
   return ADMIN_EMAILS.some(admin => admin.toLowerCase() === clean);
 }
 
-const APP_VERSION = "1.5.4";
-const APP_BUILD_TIME = 1798823047000;
+const APP_VERSION = "1.5.5";
+const APP_BUILD_TIME = 1798825200000;
 
 const ADMIN_EMAIL = "barcello.luca02@gmail.com";
 const USER_KEY = "torneo_momy_user_session_v7";
@@ -766,6 +766,7 @@ class App {
 
     this.renderUserBadge();
     this.renderCategorySelector();
+    this.renderClubAnnouncement();
 
     // Aggiorna contatore iscritti nell'header nav
     const playersCount = this.state.players.length;
@@ -838,6 +839,12 @@ class App {
             </div>
             <h2 class="text-xl sm:text-2xl font-extrabold tracking-tight">Classifica Ufficiale (${cat})</h2>
           </div>
+          ${this.isAdmin && !this.viewAsUser ? `
+            <button type="button" onclick="app.openAnnouncementModal()" class="self-start md:self-auto bg-white/15 hover:bg-white/25 text-yellow-300 font-bold text-xs px-3.5 py-2 rounded-xl border border-yellow-400/40 transition flex items-center gap-1.5 cursor-pointer shadow-sm">
+              <svg class="w-4 h-4 text-yellow-300 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/></svg>
+              <span>${this.state.tournament?.announcement?.active ? 'Modifica Avviso Circolo' : 'Pubblica Avviso Circolo'}</span>
+            </button>
+          ` : ''}
         </div>
     `;
 
@@ -889,7 +896,7 @@ class App {
                 </div>
                 <div class="min-w-0">
                   <h3 class="text-base sm:text-lg font-black tracking-tight truncate sm:whitespace-normal">Classifica Girone Unico (${cat})</h3>
-                  <p class="text-[11px] text-blue-200">${standings.length} ${standings.length === 1 ? 'atleta' : 'atleti'} • Aggiornamento automatico in tempo reale</p>
+                  <p class="text-[11px] text-blue-200">${standings.length} ${standings.length === 1 ? 'atleta' : 'atleti'} • Tocca un atleta per scheda e partite</p>
                 </div>
               </div>
               <span class="self-start sm:self-auto inline-flex items-center gap-1.5 bg-emerald-400 text-slate-950 text-[10.5px] font-black px-3 py-1 rounded-full shadow-xs whitespace-nowrap flex-shrink-0">
@@ -928,9 +935,11 @@ class App {
                       const athleteNameHtml = pLn 
                         ? `<span class="font-extrabold uppercase text-gray-950">${this.escapeHtml(pLn)}</span> <span class="font-medium ${isMe ? 'text-blue-950 font-bold' : 'text-gray-800'}">${this.escapeHtml(pFn)}</span>` 
                         : this.escapeHtml(s.player.name || 'Atleta');
+                      const safePlayerId = String(s.player.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                      const safeCatStr = String(cat || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
                       
                       return `
-                        <tr class="hover:bg-blue-50/50 transition ${isMe ? 'bg-amber-50/90 font-bold border-l-4 border-l-yellow-400 shadow-xs' : ''}">
+                        <tr onclick="app.openPlayerDetailModal('${safePlayerId}', '${safeCatStr}')" title="Apri scheda e storico partite di ${this.escapeHtml(s.player.name || 'Atleta')}" class="group cursor-pointer hover:bg-blue-50/70 transition ${isMe ? 'bg-amber-50/90 font-bold border-l-4 border-l-yellow-400 shadow-xs' : ''}">
                           <td class="py-2.5 px-2 text-center font-mono font-bold">
                             <span class="inline-flex items-center justify-center w-5 h-5 rounded-md ${isMe ? 'bg-yellow-400 text-blue-950 font-black shadow-xs' : 'bg-emerald-100 text-emerald-800'} text-[10px] font-black border border-emerald-200">
                               ${idx + 1}
@@ -938,10 +947,11 @@ class App {
                           </td>
                           <td class="py-2.5 px-2.5 font-bold text-gray-900 whitespace-nowrap">
                             <div class="flex items-center gap-1.5 min-w-0">
-                              <span class="${isMe ? 'text-blue-950 font-black' : ''}">${athleteNameHtml}</span>
+                              <span class="group-hover:text-blue-800 transition ${isMe ? 'text-blue-950 font-black' : ''}">${athleteNameHtml}</span>
                               ${isMe ? `<span class="bg-yellow-400 text-blue-950 text-[9px] font-black px-1.5 py-0.2 rounded shadow-xs flex-shrink-0">TU</span>` : ''}
                               ${s.player.ranking ? `<span class="text-[9px] font-mono bg-slate-100 text-slate-700 px-1 py-0.2 rounded font-semibold flex-shrink-0">${s.player.ranking}</span>` : ''}
                               <span class="hidden sm:inline-block text-[8px] bg-emerald-50 text-emerald-700 border border-emerald-200 px-1 rounded font-bold flex-shrink-0">Qualificato</span>
+                              <svg class="w-3.5 h-3.5 text-gray-300 group-hover:text-blue-600 transition flex-shrink-0 ml-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
                             </div>
                           </td>
                           <td class="py-2.5 px-2 text-center bg-blue-50/30 whitespace-nowrap">
@@ -2745,6 +2755,462 @@ class App {
   // ==========================================
   // SEZIONE 6: IL MIO ACCOUNT (PAGINA COMPLETA)
   // ==========================================
+
+  // ==========================================
+  // BACHECA AVVISI DEL CIRCOLO (TEMPO REALE)
+  // ==========================================
+  renderClubAnnouncement() {
+    const container = document.getElementById("club-announcement-banner");
+    if (!container) return;
+
+    const ann = this.state?.tournament?.announcement;
+    if (!ann || !ann.active || (!ann.title && !ann.message)) {
+      container.classList.add("hidden");
+      container.innerHTML = "";
+      return;
+    }
+
+    const annStamp = String(ann.updatedAt || ann.title || "active");
+    let dismissedStamp = null;
+    try {
+      dismissedStamp = sessionStorage.getItem("torneo_momy_dismissed_announcement");
+    } catch (e) {}
+
+    // Gli admin in vista admin vedono sempre l'avviso attivo per poterlo gestire
+    if (dismissedStamp === annStamp && !(this.isAdmin && !this.viewAsUser)) {
+      container.classList.add("hidden");
+      return;
+    }
+
+    const level = ann.level || "warning";
+    const styles = {
+      urgent: {
+        wrap: "bg-gradient-to-r from-rose-700 via-red-700 to-rose-800 text-white border-rose-400",
+        badge: "bg-white text-rose-800",
+        badgeText: "Avviso Urgente",
+        dot: "bg-yellow-300 animate-ping",
+        sub: "text-rose-100",
+        time: "text-rose-200/90"
+      },
+      warning: {
+        wrap: "bg-gradient-to-r from-amber-50 via-yellow-50 to-amber-50 text-slate-950 border-amber-400",
+        badge: "bg-amber-400 text-slate-950",
+        badgeText: "Avviso Circolo",
+        dot: "bg-amber-600 animate-pulse",
+        sub: "text-slate-800",
+        time: "text-amber-900/75"
+      },
+      info: {
+        wrap: "bg-gradient-to-r from-blue-950 via-blue-900 to-indigo-950 text-white border-blue-500",
+        badge: "bg-yellow-400 text-blue-950",
+        badgeText: "Comunicazione",
+        dot: "bg-yellow-300",
+        sub: "text-blue-100",
+        time: "text-blue-200/85"
+      }
+    };
+    const st = styles[level] || styles.warning;
+
+    let timeLabel = "";
+    if (ann.updatedAt) {
+      try {
+        const d = new Date(ann.updatedAt);
+        if (!isNaN(d.getTime())) {
+          timeLabel = d.toLocaleDateString("it-IT", { day: "numeric", month: "short" }) + " • " + d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+        }
+      } catch (e) {}
+    }
+
+    const safeStamp = annStamp.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+
+    container.innerHTML = `
+      <div class="rounded-2xl border-2 ${st.wrap} p-3.5 sm:p-4 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-start gap-3 min-w-0">
+          <div class="mt-1 flex-shrink-0 relative flex items-center justify-center w-3 h-3">
+            <span class="w-2.5 h-2.5 rounded-full ${st.dot} block"></span>
+          </div>
+          <div class="min-w-0 flex-grow">
+            <div class="flex items-center gap-2 flex-wrap mb-0.5">
+              <span class="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${st.badge} shadow-2xs">
+                ${st.badgeText}
+              </span>
+              ${ann.title ? `<strong class="text-xs sm:text-sm font-extrabold tracking-tight">${this.escapeHtml(ann.title)}</strong>` : ''}
+              ${timeLabel ? `<span class="text-[10px] font-medium ${st.time}">(${timeLabel})</span>` : ''}
+            </div>
+            ${ann.message ? `<p class="text-xs sm:text-[13px] leading-relaxed ${st.sub} whitespace-pre-line">${this.escapeHtml(ann.message)}</p>` : ''}
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 flex-shrink-0 self-end sm:self-center">
+          ${this.isAdmin && !this.viewAsUser ? `
+            <button type="button" onclick="app.openAnnouncementModal()" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-black/15 hover:bg-black/25 transition cursor-pointer">
+              Modifica
+            </button>
+            <button type="button" onclick="app.handleClearAnnouncement()" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-black/15 hover:bg-rose-600 hover:text-white transition cursor-pointer">
+              Rimuovi
+            </button>
+          ` : `
+            <button type="button" onclick="app.dismissClubAnnouncement('${safeStamp}')" title="Nascondi questo avviso" class="text-xs font-black px-2 py-1 rounded-lg bg-black/10 hover:bg-black/20 transition cursor-pointer">
+              ✕
+            </button>
+          `}
+        </div>
+      </div>
+    `;
+    container.classList.remove("hidden");
+  }
+
+  dismissClubAnnouncement(stamp) {
+    try {
+      sessionStorage.setItem("torneo_momy_dismissed_announcement", stamp || "dismissed");
+    } catch (e) {}
+    const container = document.getElementById("club-announcement-banner");
+    if (container) container.classList.add("hidden");
+  }
+
+  openAnnouncementModal() {
+    if (!this.isAdmin) return;
+    const ann = this.state?.tournament?.announcement || {};
+    const levelEl = document.getElementById("announcement-level-select");
+    const titleEl = document.getElementById("announcement-title-input");
+    const msgEl = document.getElementById("announcement-message-input");
+    const clearBtn = document.getElementById("announcement-clear-btn");
+
+    if (levelEl) levelEl.value = ann.level || "warning";
+    if (titleEl) titleEl.value = ann.active ? (ann.title || "") : "";
+    if (msgEl) msgEl.value = ann.active ? (ann.message || "") : "";
+    if (clearBtn) clearBtn.classList.toggle("hidden", !ann.active);
+
+    this.openModal("modal-announcement");
+    setTimeout(() => { if (titleEl) titleEl.focus(); }, 120);
+  }
+
+  applyAnnouncementPreset(presetKey) {
+    const levelEl = document.getElementById("announcement-level-select");
+    const titleEl = document.getElementById("announcement-title-input");
+    const msgEl = document.getElementById("announcement-message-input");
+    if (!levelEl || !titleEl || !msgEl) return;
+
+    if (presetKey === "rain") {
+      levelEl.value = "urgent";
+      titleEl.value = "Avviso Pioggia • Aggiornamento Campi";
+      msgEl.value = "A causa della pioggia le partite sui campi scoperti potrebbero subire spostamenti sui campi coperti. Controllate il calendario aggiornato.";
+    } else if (presetKey === "delay") {
+      levelEl.value = "warning";
+      titleEl.value = "Aggiornamento Orari";
+      msgEl.value = "Alcuni incontri potrebbero partire con leggero ritardo. Grazie per la collaborazione a tutti gli atleti e alle famiglie.";
+    } else {
+      levelEl.value = "info";
+      titleEl.value = "Comunicazione Direzione Torneo";
+      msgEl.value = "";
+    }
+    msgEl.focus();
+  }
+
+  handleSaveAnnouncement() {
+    if (!this.isAdmin) return;
+    const level = document.getElementById("announcement-level-select")?.value || "warning";
+    const title = (document.getElementById("announcement-title-input")?.value || "").trim();
+    const message = (document.getElementById("announcement-message-input")?.value || "").trim();
+
+    if (!title || !message) {
+      this.showToast("Inserisci sia il titolo che il messaggio dell'avviso.", "warning");
+      return;
+    }
+
+    if (!this.state.tournament) this.state.tournament = {};
+    this.state.tournament.announcement = {
+      active: true,
+      level,
+      title,
+      message,
+      updatedAt: new Date().toISOString()
+    };
+
+    try { sessionStorage.removeItem("torneo_momy_dismissed_announcement"); } catch (e) {}
+    this.saveState(["tournament"]);
+    this.closeModal("modal-announcement");
+    this.renderClubAnnouncement();
+    this.showToast("Avviso pubblicato in tempo reale per tutti gli utenti!", "success");
+  }
+
+  handleClearAnnouncement() {
+    if (!this.isAdmin) return;
+    if (!this.state.tournament?.announcement?.active) {
+      this.closeModal("modal-announcement");
+      return;
+    }
+    if (!confirm("Vuoi rimuovere l'avviso attualmente visibile in bacheca?")) return;
+
+    this.state.tournament.announcement = {
+      active: false,
+      level: "info",
+      title: "",
+      message: "",
+      updatedAt: new Date().toISOString()
+    };
+    this.saveState(["tournament"]);
+    this.closeModal("modal-announcement");
+    this.renderClubAnnouncement();
+    this.showToast("Avviso rimosso dalla bacheca.", "info");
+  }
+
+  // ==========================================
+  // SCHEDA ATLETA CLICCABILE (STATISTICHE & PERCORSO)
+  // ==========================================
+  openPlayerDetailModal(playerId, category = null) {
+    const contentEl = document.getElementById("player-detail-content");
+    if (!contentEl) return;
+
+    const player = this.tournamentManager.getPlayer(playerId);
+    if (!player) {
+      this.showToast("Scheda atleta non trovata.", "warning");
+      return;
+    }
+
+    const cat = (category && TournamentManager.CATEGORIES.includes(category))
+      ? category
+      : this.tournamentManager.getPlayerCategory(player);
+
+    const standings = TournamentManager.CATEGORIES.includes(cat)
+      ? this.tournamentManager.getGroupStandings("single", cat)
+      : [];
+    const standingIdx = standings.findIndex(s => s.player.id === player.id);
+    const stat = standingIdx !== -1 ? standings[standingIdx] : {
+      played: 0, won: 0, drawn: 0, lost: 0, gamesFor: 0, gamesAgainst: 0, diff: 0, points: 0
+    };
+    const rankPos = standingIdx !== -1 ? standingIdx + 1 : null;
+    const winRate = stat.played > 0 ? Math.round((stat.won / stat.played) * 100) : 0;
+
+    // Recupera foto profilo dall'atleta o dall'account collegato
+    const playerEmail = (player.email || player.userId || "").toLowerCase().trim();
+    const linkedAcc = playerEmail ? ((this.accounts && this.accounts[playerEmail]) || null) : null;
+    const avatarSource = {
+      ...player,
+      photoUrl: player.photoUrl || (linkedAcc && linkedAcc.photoUrl) || ""
+    };
+
+    // Recupera tutte le partite dell'atleta (gironi + tabellone)
+    const allMatches = this.getAllMatches ? this.getAllMatches() : [];
+    const playerMatches = allMatches.filter(item =>
+      item.match && (item.match.player1Id === player.id || item.match.player2Id === player.id)
+    );
+
+    const upcomingMatches = playerMatches
+      .filter(item => item.match.status !== "completato")
+      .sort((a, b) => {
+        if (a.match.status === "in_corso" && b.match.status !== "in_corso") return -1;
+        if (b.match.status === "in_corso" && a.match.status !== "in_corso") return 1;
+        if (a.match.dateTime && b.match.dateTime) return new Date(a.match.dateTime) - new Date(b.match.dateTime);
+        if (a.match.dateTime) return -1;
+        if (b.match.dateTime) return 1;
+        return 0;
+      });
+
+    const completedMatches = playerMatches
+      .filter(item => item.match.status === "completato")
+      .sort((a, b) => {
+        const da = a.match.dateTime ? new Date(a.match.dateTime).getTime() : 0;
+        const db = b.match.dateTime ? new Date(b.match.dateTime).getTime() : 0;
+        return db - da;
+      });
+
+    const getMatchPerspective = (item) => {
+      const m = item.match;
+      const isP1 = m.player1Id === player.id;
+      const oppId = isP1 ? m.player2Id : m.player1Id;
+      const opp = this.tournamentManager.getPlayer(oppId);
+      const myGames = isP1 ? m.games1 : m.games2;
+      const oppGames = isP1 ? m.games2 : m.games1;
+      let outcome = "";
+      if (m.status === "completato") {
+        if (m.isDraw || (myGames !== null && myGames !== undefined && oppGames !== null && oppGames !== undefined && myGames === oppGames)) {
+          outcome = "P";
+        } else if (m.winnerId === player.id) {
+          outcome = "V";
+        } else if (m.winnerId) {
+          outcome = "S";
+        }
+      }
+      const scoreText = (myGames !== null && myGames !== undefined && oppGames !== null && oppGames !== undefined)
+        ? `${myGames} - ${oppGames}`
+        : (m.scores || "—");
+      return { opp, oppId, myGames, oppGames, outcome, scoreText };
+    };
+
+    const recentForm = completedMatches.slice(0, 5).map(item => getMatchPerspective(item).outcome).filter(Boolean);
+    const { firstName: pFn, lastName: pLn } = this.splitName(player);
+    const displayFullName = pLn ? `${pLn.toUpperCase()} ${pFn}` : (player.name || "Atleta");
+    const safeCatJs = String(cat || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+
+    contentEl.innerHTML = `
+      <!-- Header Scheda Atleta -->
+      <div class="bg-gradient-to-r from-slate-950 via-blue-950 to-indigo-950 text-white p-5 sm:p-6 border-b border-blue-900">
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-3.5 min-w-0">
+            <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-yellow-400 text-blue-950 border-2 border-yellow-300 shadow-md flex items-center justify-center font-black text-xl overflow-hidden flex-shrink-0">
+              ${avatarSource.photoUrl
+                ? `<img src="${avatarSource.photoUrl}" alt="${this.escapeHtml(displayFullName)}" class="w-full h-full object-cover">`
+                : this.getAvatarMarkup(avatarSource, "w-full h-full", "text-xl")}
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap mb-1">
+                ${rankPos ? `<span class="bg-yellow-400 text-blue-950 text-[11px] font-black px-2 py-0.5 rounded-md shadow-xs">${rankPos}° in Classifica</span>` : ''}
+                ${this.getCategoryBadgeMarkup(cat)}
+                ${player.ranking ? `<span class="text-[10px] font-mono bg-white/15 text-white px-2 py-0.5 rounded-md border border-white/20 font-bold">FITP ${this.escapeHtml(player.ranking)}</span>` : ''}
+              </div>
+              <h3 class="text-lg sm:text-xl font-black tracking-tight truncate">${this.escapeHtml(displayFullName)}</h3>
+              ${recentForm.length > 0 ? `
+                <div class="flex items-center gap-1.5 mt-1.5">
+                  <span class="text-[10px] uppercase tracking-wider text-blue-200 font-bold mr-0.5">Ultime:</span>
+                  ${recentForm.map(r => {
+                    const cls = r === "V" ? "bg-emerald-500 text-white" : (r === "P" ? "bg-amber-400 text-slate-950" : "bg-rose-500 text-white");
+                    return `<span class="w-5 h-5 rounded-md ${cls} text-[10px] font-black inline-flex items-center justify-center shadow-2xs">${r}</span>`;
+                  }).join('')}
+                </div>
+              ` : ''}
+            </div>
+          </div>
+
+          <button type="button" onclick="app.closeModal('modal-player-detail')" class="text-blue-200 hover:text-white bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex-shrink-0">
+            Chiudi
+          </button>
+        </div>
+      </div>
+
+      <!-- Corpo Scheda -->
+      <div class="p-5 sm:p-6 space-y-5">
+
+        <!-- KPI Statistiche -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div class="bg-blue-50 border border-blue-200 rounded-xl p-3 text-center">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-blue-800">Punti</div>
+            <div class="text-2xl font-black text-blue-950 mt-0.5">${stat.points}</div>
+            <div class="text-[10px] text-blue-700 font-medium">${stat.played} ${stat.played === 1 ? 'giocata' : 'giocate'}</div>
+          </div>
+          <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-center">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-800">Bilancio</div>
+            <div class="text-lg font-black text-gray-900 mt-1 font-mono">
+              <span class="text-emerald-700">${stat.won}V</span>-<span class="text-amber-600">${stat.drawn}P</span>-<span class="text-rose-600">${stat.lost}S</span>
+            </div>
+            <div class="text-[10px] text-emerald-700 font-medium">${winRate}% vittorie</div>
+          </div>
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-center">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-600">Game Vinti</div>
+            <div class="text-2xl font-black text-slate-900 mt-0.5 font-mono">${stat.gamesFor}</div>
+            <div class="text-[10px] text-slate-500 font-medium">Subiti: ${stat.gamesAgainst}</div>
+          </div>
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-center">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-600">Diff. Game</div>
+            <div class="text-2xl font-black mt-0.5 font-mono ${stat.diff > 0 ? 'text-emerald-700' : (stat.diff < 0 ? 'text-rose-700' : 'text-slate-600')}">
+              ${stat.diff > 0 ? `+${stat.diff}` : stat.diff}
+            </div>
+            <div class="text-[10px] text-slate-500 font-medium">Girone Unico</div>
+          </div>
+        </div>
+
+        <!-- Prossime Partite in Programma -->
+        ${upcomingMatches.length > 0 ? `
+          <div class="space-y-2.5">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-yellow-400 animate-pulse"></span>
+              <h4 class="text-xs sm:text-sm font-black uppercase tracking-wider text-blue-950">Prossime Partite (${upcomingMatches.length})</h4>
+            </div>
+            <div class="space-y-2">
+              ${upcomingMatches.map(item => {
+                const m = item.match;
+                const { opp } = getMatchPerspective(item);
+                const oppName = opp ? opp.name : "Avversario da definire";
+                const timeRange = (m.dateTime && this.formatMatchTimeRange) ? this.formatMatchTimeRange(m.dateTime, item.category) : null;
+                const dayPretty = m.dateTime ? this.formatLongDayDate(m.dateTime.substring(0, 10), "") : "";
+                const safeMid = String(m.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+                const safeItemCat = String(item.category || cat).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+                return `
+                  <div class="bg-blue-50/70 border border-blue-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div class="min-w-0 space-y-1">
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-blue-900 text-yellow-300">${this.escapeHtml(item.phase)}</span>
+                        ${m.status === "in_corso" ? `<span class="text-[10px] font-black bg-amber-500 text-white px-2 py-0.5 rounded-full">Live</span>` : ''}
+                      </div>
+                      <div class="text-sm font-extrabold text-gray-900">vs ${this.escapeHtml(oppName)}</div>
+                      <div class="text-xs text-blue-900 font-semibold flex items-center gap-2 flex-wrap">
+                        <span>${m.dateTime ? `${this.escapeHtml(dayPretty)}${timeRange ? ` • ${timeRange.range}` : ''}` : 'Orario da definire'}</span>
+                        <span>•</span>
+                        <span>${this.escapeHtml(m.court || 'Campo da definire')}</span>
+                      </div>
+                    </div>
+                    ${m.dateTime ? `
+                      <button type="button" onclick="app.downloadMatchIcs('${safeMid}', '${safeItemCat}')" class="self-start sm:self-center bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] px-3 py-2 rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                        <span>Salva in Calendario</span>
+                      </button>
+                    ` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        <!-- Storico Partite Giocate -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs sm:text-sm font-black uppercase tracking-wider text-gray-800">Storico Risultati (${completedMatches.length})</h4>
+          </div>
+
+          ${completedMatches.length === 0 ? `
+            <div class="text-center py-8 bg-slate-50 rounded-xl border border-dashed border-gray-200 text-xs text-gray-500">
+              Nessuna partita completata finora in questa stagione.
+            </div>
+          ` : `
+            <div class="divide-y divide-gray-100 border border-gray-200 rounded-xl overflow-hidden bg-white">
+              ${completedMatches.map(item => {
+                const m = item.match;
+                const { opp, outcome, scoreText } = getMatchPerspective(item);
+                const oppName = opp ? opp.name : "Avversario";
+                const safeOppId = opp ? String(opp.id).replace(/\\/g, "\\\\").replace(/'/g, "\\'") : "";
+                const badgeCls = outcome === "V"
+                  ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                  : (outcome === "P" ? "bg-amber-100 text-amber-900 border-amber-200" : "bg-rose-100 text-rose-800 border-rose-200");
+                const outcomeText = outcome === "V" ? "Vinto" : (outcome === "P" ? "Pari" : "Perso");
+                return `
+                  <div class="p-3 hover:bg-slate-50 transition flex items-center justify-between gap-3 text-xs">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="text-gray-400 font-semibold">vs</span>
+                        ${opp ? `
+                          <button type="button" onclick="app.openPlayerDetailModal('${safeOppId}', '${safeCatJs}')" class="font-bold text-gray-900 hover:text-blue-700 hover:underline text-left cursor-pointer truncate">
+                            ${this.escapeHtml(oppName)}
+                          </button>
+                        ` : `<span class="font-bold text-gray-900">${this.escapeHtml(oppName)}</span>`}
+                        ${opp && opp.ranking ? `<span class="text-[9px] font-mono bg-slate-100 text-slate-600 px-1 rounded">${this.escapeHtml(opp.ranking)}</span>` : ''}
+                      </div>
+                      <div class="text-[10.5px] text-gray-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                        <span>${m.dateTime ? this.formatShortDate(m.dateTime) : 'Data non registrata'}</span>
+                        ${m.court ? `<span>• ${this.escapeHtml(m.court)}</span>` : ''}
+                      </div>
+                    </div>
+
+                    <div class="flex items-center gap-2 flex-shrink-0">
+                      <span class="font-mono font-black text-xs bg-slate-100 text-slate-900 px-2.5 py-1 rounded-lg border border-slate-200">
+                        ${this.escapeHtml(scoreText)}
+                      </span>
+                      <span class="text-[10px] font-black px-2 py-0.5 rounded-md border ${badgeCls} min-w-[44px] text-center">
+                        ${outcomeText}
+                      </span>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+
+      </div>
+    `;
+
+    this.openModal("modal-player-detail");
+  }
 
   // ==========================================
   // UTILITY GENERALI
