@@ -1,6 +1,6 @@
 {
-  "version": "1.5.8",
-  "buildTime": 1798828800000,
-  "releasedAt": "2027-01-01T19:28:00+01:00",
-  "notes": "Nuova griglia Campi Liberi stile Wansport (Campi 0-7 x 09:00-20:00 a mezz'ore con selezione Da -> A) integrata nel generatore automatico con assegnazione campi senza conflitti"
+  "version": "1.5.9",
+  "buildTime": 1798829600000,
+  "releasedAt": "2027-01-01T19:40:00+01:00",
+  "notes": "Ottimizzazione campi intelligente: strutture riscaldate (0-1, 3-4, 5-6-7) con priorità ai buchi di riscaldamento, accoppiamento automatico partite 1h30+1h30 in blocchi 3h e zero mezz'ore orfane"
 }

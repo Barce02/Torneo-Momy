@@ -12,6 +12,13 @@
     COURT_GRID_SLOTS.push(`${hh}:00`, `${hh}:30`);
   });
 
+  // Strutture riscaldate del Momy Sport Village (stesso impianto di riscaldamento)
+  const COURT_STRUCTURES = [
+    { id: "dome-0-1", label: "Struttura 0–1 (Terra)", keys: ["c0", "c1"] },
+    { id: "dome-3-4", label: "Struttura 3–4 (Greenset)", keys: ["c3", "c4"] },
+    { id: "dome-5-6-7", label: "Struttura 5–6–7 (Terra)", keys: ["c5", "c6", "c7"] }
+  ];
+
   class PlannerMethods {
     ensureAdminPlannerState() {
       if (!this.state) return null;
@@ -722,74 +729,132 @@
       return this.formatMinutesToTime(bestStart);
     }
 
-    findFreeCourtsForWindow(dateStr, startMin, durationMin, freeCourtSlotsByDate) {
+    getCourtStructure(courtName) {
+      const key = this.getCourtGridKey(courtName);
+      return COURT_STRUCTURES.find(s => s.keys.includes(key)) || null;
+    }
+
+    isStructureHeatedAtSlot(dateStr, courtName, slotMin, freeCourtSlotsByDate, activeCourtSlotsByDate, hasConfiguredFreeCourts) {
+      const structure = this.getCourtStructure(courtName);
+      if (!structure) return false;
+      const myKey = this.getCourtGridKey(courtName);
+      const courtsList = this.getCourtsList();
+
+      for (let i = 0; i < structure.keys.length; i++) {
+        const sibKey = structure.keys[i];
+        if (sibKey === myKey) continue;
+        const sibCourt = courtsList.find(c => this.getCourtGridKey(c.name) === sibKey);
+        if (!sibCourt) continue;
+
+        // 1. Un campo fratello ha già una partita del torneo (pubblicata o bozza appena piazzata) -> riscaldamento ACCESO
+        const activeSet = activeCourtSlotsByDate[dateStr]?.[sibCourt.name];
+        if (activeSet && activeSet.has(slotMin)) {
+          return true;
+        }
+
+        // 2. Nella griglia Wansport compilata, il campo fratello NON è libero in quella mezz'ora -> occupato su Wansport -> riscaldamento ACCESO
+        if (hasConfiguredFreeCourts) {
+          const sibFreeSet = freeCourtSlotsByDate[dateStr]?.[sibCourt.name];
+          if (!sibFreeSet || !sibFreeSet.has(slotMin)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    evaluateCourtWindowScore(dateStr, courtName, startMin, durationMin, freeCourtSlotsByDate, activeCourtSlotsByDate, slotLoadMap, hasConfiguredFreeCourts) {
+      const set = freeCourtSlotsByDate[dateStr]?.[courtName];
+      if (!set || set.size === 0) return null;
+
+      for (let t = startMin; t < startMin + durationMin; t += 30) {
+        if (!set.has(t)) return null;
+      }
+
+      const totalHalfHours = durationMin / 30;
+      let heatedHalfHours = 0;
+      let maxSlotLoad = 0;
+      for (let t = startMin; t < startMin + durationMin; t += 30) {
+        if (this.isStructureHeatedAtSlot(dateStr, courtName, t, freeCourtSlotsByDate, activeCourtSlotsByDate, hasConfiguredFreeCourts)) {
+          heatedHalfHours++;
+        }
+        const load = slotLoadMap[`${dateStr}|${t}`] || 0;
+        if (load > maxSlotLoad) maxSlotLoad = load;
+      }
+
+      // Calcola i buchi residui a sinistra e a destra nel blocco libero contiguo
+      let blockStart = startMin;
+      while (set.has(blockStart - 30)) blockStart -= 30;
+      let blockEnd = startMin + durationMin;
+      while (set.has(blockEnd)) blockEnd += 30;
+      const blockLen = blockEnd - blockStart;
+      const leftGap = startMin - blockStart;
+      const rightGap = blockEnd - (startMin + durationMin);
+
+      // 1. PRIORITÀ MASSIMA: coprire buchi di riscaldamento (ogni mezz'ora non coperta da riscaldamento costa 100)
+      const unheatedHalfHours = totalHalfHours - heatedHalfHours;
+      let score = unheatedHalfHours * 100;
+
+      // Leggera preferenza per campi appartenenti alle 3 strutture riscaldate rispetto a campo isolato
+      if (this.getCourtStructure(courtName)) {
+        score -= 5;
+      }
+
+      // 2. PRIORITÀ RIEMPIMENTO BUCHI & ZERO MEZZ'ORE ORFANE
+      if (leftGap === 0 && rightGap === 0) {
+        // Incastrato al millimetro in un buco esatto!
+        score -= 80;
+      } else {
+        if (leftGap === 30) score += 140;
+        if (rightGap === 30) score += 140;
+        // Evita di bucare il centro di un blocco lungo (meglio appoggiarsi a un bordo)
+        if (leftGap > 0 && rightGap > 0) score += 35;
+      }
+
+      // Allineamento all'ora intera (:00) quando il blocco inizia a :00 (evita di lasciare spezzoni da 30m)
+      if (blockStart % 60 === 0 && startMin % 60 !== 0) {
+        score += 25;
+      }
+
+      // Best-fit: a parità di copertura riscaldamento, riempi prima i buchi più stretti
+      score += (blockLen / 60) * 2;
+      // Piccolo tie-breaker sul carico complessivo della fascia oraria
+      score += maxSlotLoad * 1.5;
+
+      return {
+        courtName,
+        startMin,
+        durationMin,
+        score,
+        heatedHalfHours,
+        totalHalfHours,
+        heatingCovered: heatedHalfHours > 0 && heatedHalfHours >= Math.ceil(totalHalfHours / 2),
+        exactFit: leftGap === 0 && rightGap === 0
+      };
+    }
+
+    findFreeCourtsForWindow(dateStr, startMin, durationMin, freeCourtSlotsByDate, activeCourtSlotsByDate = {}, slotLoadMap = {}, hasConfiguredFreeCourts = true) {
       const courtsMap = freeCourtSlotsByDate[dateStr];
       if (!courtsMap) return [];
       const courtsList = this.getCourtsList();
       const valid = [];
 
       courtsList.forEach(c => {
-        const set = courtsMap[c.name];
-        if (!set || set.size === 0) return;
-        let ok = true;
-        for (let t = startMin; t < startMin + durationMin; t += 30) {
-          if (!set.has(t)) {
-            ok = false;
-            break;
-          }
-        }
-        if (ok) {
-          // Calcola dimensione blocco contiguo per strategia best-fit (evita di spezzare blocchi grandi)
-          let blockStart = startMin;
-          while (set.has(blockStart - 30)) blockStart -= 30;
-          let blockEnd = startMin + durationMin;
-          while (set.has(blockEnd)) blockEnd += 30;
-          const blockLen = blockEnd - blockStart;
-          const atEdge = (startMin === blockStart || (startMin + durationMin) === blockEnd) ? 0 : 1;
-          valid.push({ courtName: c.name, blockLen, atEdge });
-        }
+        const res = this.evaluateCourtWindowScore(
+          dateStr,
+          c.name,
+          startMin,
+          durationMin,
+          freeCourtSlotsByDate,
+          activeCourtSlotsByDate,
+          slotLoadMap,
+          hasConfiguredFreeCourts
+        );
+        if (res) valid.push(res);
       });
 
-      // Best-fit: preferisce i bordi del blocco libero (così restano blocchi continui!) e blocchi più aderenti
-      valid.sort((a, b) => a.atEdge - b.atEdge || a.blockLen - b.blockLen);
+      valid.sort((a, b) => a.score - b.score);
       return valid;
-    }
-
-    pickBestStartTimeAndCourtForMatch(dateStr, validStarts, durationMin, slotLoadMap, freeCourtSlotsByDate, hasConfiguredFreeCourts) {
-      if (!validStarts || validStarts.length === 0) {
-        return { time: DEFAULT_START_TIME, court: "" };
-      }
-
-      if (hasConfiguredFreeCourts) {
-        let bestChoice = null;
-        validStarts.forEach(t => {
-          const freeCourts = this.findFreeCourtsForWindow(dateStr, t, durationMin, freeCourtSlotsByDate);
-          if (freeCourts.length === 0) return;
-          let maxLoad = 0;
-          for (let s = t; s < t + durationMin; s += 30) {
-            const load = slotLoadMap[`${dateStr}|${s}`] || 0;
-            if (load > maxLoad) maxLoad = load;
-          }
-          const topCourt = freeCourts[0];
-          const score = topCourt.atEdge * 50 + maxLoad * 10 + (topCourt.blockLen / 60);
-          if (!bestChoice || score < bestChoice.score) {
-            bestChoice = { startMin: t, court: topCourt.courtName, score };
-          }
-        });
-
-        if (bestChoice) {
-          const courtSet = freeCourtSlotsByDate[dateStr]?.[bestChoice.court];
-          for (let s = bestChoice.startMin; s < bestChoice.startMin + durationMin; s += 30) {
-            slotLoadMap[`${dateStr}|${s}`] = (slotLoadMap[`${dateStr}|${s}`] || 0) + 1;
-            if (courtSet) courtSet.delete(s);
-          }
-          return { time: this.formatMinutesToTime(bestChoice.startMin), court: bestChoice.court };
-        }
-      }
-
-      // Fallback senza campo libero trovato (o se la griglia campi liberi è vuota)
-      const time = this.pickBestStartTimeForMatch(dateStr, validStarts, durationMin, slotLoadMap);
-      return { time, court: "" };
     }
 
     generateAutomaticWeekendDraft() {
@@ -805,18 +870,20 @@
 
       const allowTwo = !!(planner.options && planner.options.allowTwoMatchesWeekend);
 
-      // Raccogli carichi orari e occupazioni giocatori già presenti nel calendario ufficiale del weekend
+      // Stato occupazioni calendario ufficiale del weekend
       const slotLoadMap = {};
       const busyByPlayerDate = {};
       const alreadyPairedThisWeekend = new Set();
       const weekendDateSet = new Set(weekendDateList);
 
-      // Costruisci mappa degli slot campo liberi segnati nella griglia stile Wansport
+      // Mappa slot liberi (da griglia Wansport) e slot attivi (partite ufficiali + bozze piazzate) per riscaldamento
       const freeCourtSlotsByDate = {};
+      const activeCourtSlotsByDate = {};
       let totalConfiguredCourtSlots = 0;
       const courtsList = this.getCourtsList();
       weekendDateList.forEach(dStr => {
         freeCourtSlotsByDate[dStr] = {};
+        activeCourtSlotsByDate[dStr] = {};
         courtsList.forEach(c => {
           const slotStrSet = this.getCourtFreeSlotSet(dStr, c.name);
           const minSet = new Set();
@@ -824,6 +891,7 @@
             minSet.add(this.parseTimeToMinutes(tStr, 840));
           });
           freeCourtSlotsByDate[dStr][c.name] = minSet;
+          activeCourtSlotsByDate[dStr][c.name] = new Set();
           totalConfiguredCourtSlots += minSet.size;
         });
       });
@@ -846,11 +914,11 @@
         const endMin = startMin + dur;
         for (let s = startMin; s < endMin; s += 30) {
           slotLoadMap[`${dStr}|${s}`] = (slotLoadMap[`${dStr}|${s}`] || 0) + 1;
-          // Rimuove dagli slot liberi eventuali slot già occupati in calendario ufficiale
           if (m.court && freeCourtSlotsByDate[dStr]) {
             courtsList.forEach(c => {
               if (this.isSameCourt(c.name, m.court)) {
                 freeCourtSlotsByDate[dStr][c.name].delete(s);
+                activeCourtSlotsByDate[dStr][c.name].add(s);
               }
             });
           }
@@ -858,12 +926,14 @@
         if (m.player1Id) registerBusy(m.player1Id, dStr, startMin, endMin);
         if (m.player2Id) registerBusy(m.player2Id, dStr, startMin, endMin);
         if (m.player1Id && m.player2Id) {
-          const pairKey = [m.player1Id, m.player2Id].sort().join("|");
-          alreadyPairedThisWeekend.add(pairKey);
+          alreadyPairedThisWeekend.add([m.player1Id, m.player2Id].sort().join("|"));
         }
       });
 
-      const generatedDrafts = [];
+      // =====================================================
+      // FASE 1: ACCOPPIAMENTO OTTIMALE GIOCATORI (PARI LIVELLO)
+      // =====================================================
+      const pendingMatches = [];
       const unmatched = [];
       let totalAvailable = 0;
 
@@ -882,7 +952,6 @@
           };
         });
 
-        // Trova gli atleti di questa categoria che hanno almeno 1 giorno disponibile nel weekend
         const availPlayers = standings
           .map(s => s.player)
           .filter(p => weekendDateList.some(dStr => !!this.getPlayerAvailabilityForDate(p.id, dStr)));
@@ -890,8 +959,7 @@
         totalAvailable += availPlayers.length;
         if (availPlayers.length === 0) return;
 
-        // Costruisce matrice degli archi validi tra i giocatori di una lista data
-        const buildEdgeMatrix = (candidates, restrictToDayByPlayer = null) => {
+        const buildEdgeMatrix = (candidates, excludePairSet, restrictDaySetByPlayer = null) => {
           const m = candidates.length;
           const matrix = Array.from({ length: m }, () => new Array(m).fill(null));
 
@@ -900,7 +968,7 @@
               const p1 = candidates[i];
               const p2 = candidates[j];
               const pairKey = [p1.id, p2.id].sort().join("|");
-              if (alreadyPairedThisWeekend.has(pairKey)) continue;
+              if (excludePairSet.has(pairKey)) continue;
 
               const st1 = statsById[p1.id];
               const st2 = statsById[p2.id];
@@ -913,18 +981,17 @@
               const meetingStats = this.getPairMeetingStats(cat, p1.id, p2.id);
               const prevMeetings = meetingStats.total;
 
-              // Costo: priorità assoluta al pari livello, poi leggero bonus sfide nuove, rivincite permesse
               const levelCost = rankDiff * 12 + pointsDiff * 2.5 + fitpDiff;
               const repeatPenalty = prevMeetings === 0 ? 0 : (8 + (prevMeetings - 1) * 14);
               const lowPlayedBonus = (st1.played === 0 || st2.played === 0) ? -2 : 0;
 
-              // Cerca i giorni validi in comune (dando priorità ai giorni con campo libero in griglia)
-              let bestDayChoice = null;
+              const validDays = [];
+              let anyDayHasCourt = false;
               for (let dIdx = 0; dIdx < weekendDateList.length; dIdx++) {
                 const dStr = weekendDateList[dIdx];
-                if (restrictToDayByPlayer) {
-                  if (restrictToDayByPlayer[p1.id] && restrictToDayByPlayer[p1.id].has(dStr)) continue;
-                  if (restrictToDayByPlayer[p2.id] && restrictToDayByPlayer[p2.id].has(dStr)) continue;
+                if (restrictDaySetByPlayer) {
+                  if (restrictDaySetByPlayer[p1.id] && restrictDaySetByPlayer[p1.id].has(dStr)) continue;
+                  if (restrictDaySetByPlayer[p2.id] && restrictDaySetByPlayer[p2.id].has(dStr)) continue;
                 }
                 const s1 = this.getPlayerAvailabilityForDate(p1.id, dStr);
                 const s2 = this.getPlayerAvailabilityForDate(p2.id, dStr);
@@ -933,40 +1000,28 @@
                 const validStarts = this.getValidStartTimesForPair(p1.id, p2.id, dStr, s1, s2, durationMin, busyByPlayerDate);
                 if (validStarts.length === 0) continue;
 
-                let courtStarts = [];
+                let hasCourt = false;
                 if (hasConfiguredFreeCourts) {
-                  courtStarts = validStarts.filter(t =>
-                    this.findFreeCourtsForWindow(dStr, t, durationMin, freeCourtSlotsByDate).length > 0
+                  hasCourt = validStarts.some(t =>
+                    this.findFreeCourtsForWindow(dStr, t, durationMin, freeCourtSlotsByDate, activeCourtSlotsByDate, slotLoadMap, true).length > 0
                   );
+                  if (hasCourt) anyDayHasCourt = true;
                 }
-
-                const hasCourtOnDay = courtStarts.length > 0;
-                const startsToUse = hasCourtOnDay ? courtStarts : validStarts;
-                const minSlotLoad = Math.min(...startsToUse.map(t => slotLoadMap[`${dStr}|${t}`] || 0));
-
-                if (
-                  !bestDayChoice ||
-                  (hasCourtOnDay && !bestDayChoice.hasCourtOnDay) ||
-                  (hasCourtOnDay === bestDayChoice.hasCourtOnDay && minSlotLoad < bestDayChoice.minSlotLoad)
-                ) {
-                  bestDayChoice = { date: dStr, validStarts: startsToUse, hasCourtOnDay, minSlotLoad };
-                }
+                validDays.push({ date: dStr, validStarts, hasCourt });
               }
 
-              if (!bestDayChoice) continue;
+              if (validDays.length === 0) continue;
 
-              const noCourtPenalty = (hasConfiguredFreeCourts && !bestDayChoice.hasCourtOnDay) ? 25 : 0;
+              const noCourtPenalty = (hasConfiguredFreeCourts && !anyDayHasCourt) ? 25 : 0;
               const totalCost = Math.max(0.1, levelCost + repeatPenalty + lowPlayedBonus + noCourtPenalty);
               const edge = {
                 category: cat,
+                durationMin,
                 player1Id: p1.id,
                 player2Id: p2.id,
-                date: bestDayChoice.date,
-                validStarts: bestDayChoice.validStarts,
+                validDays,
                 rank1: st1.rankPos,
                 rank2: st2.rankPos,
-                points1: st1.points,
-                points2: st2.points,
                 levelDiff: rankDiff,
                 previousMeetings: prevMeetings,
                 cost: totalCost
@@ -978,75 +1033,47 @@
           return matrix;
         };
 
-        // PASSO 1: Matching principale (max 1 partita per atleta)
-        const matrix1 = buildEdgeMatrix(availPlayers, null);
+        const catPairedSet = new Set(alreadyPairedThisWeekend);
+        const matrix1 = buildEdgeMatrix(availPlayers, catPairedSet, null);
         const chosenEdges1 = this.solveOptimalCategoryMatching(availPlayers.map(p => p.id), matrix1);
 
-        const matchedDaysByPlayer = {};
         const matchCountByPlayer = {};
+        const provisionalDayByPlayer = {};
         availPlayers.forEach(p => {
-          matchedDaysByPlayer[p.id] = new Set();
           matchCountByPlayer[p.id] = 0;
+          provisionalDayByPlayer[p.id] = new Set();
         });
 
-        const commitDraftEdge = (edge) => {
-          // Ricalcola gli orari validi aggiornati (per sicurezza contro eventuali sovrapposizioni)
-          const s1 = this.getPlayerAvailabilityForDate(edge.player1Id, edge.date);
-          const s2 = this.getPlayerAvailabilityForDate(edge.player2Id, edge.date);
-          const freshStarts = (s1 && s2)
-            ? this.getValidStartTimesForPair(edge.player1Id, edge.player2Id, edge.date, s1, s2, durationMin, busyByPlayerDate)
-            : edge.validStarts;
-          const picked = this.pickBestStartTimeAndCourtForMatch(
-            edge.date,
-            freshStarts.length > 0 ? freshStarts : edge.validStarts,
-            durationMin,
-            slotLoadMap,
-            freeCourtSlotsByDate,
-            hasConfiguredFreeCourts
-          );
-          const timeStr = picked.time;
-          const startMin = this.parseTimeToMinutes(timeStr, 840);
-          registerBusy(edge.player1Id, edge.date, startMin, startMin + durationMin);
-          registerBusy(edge.player2Id, edge.date, startMin, startMin + durationMin);
-          matchedDaysByPlayer[edge.player1Id].add(edge.date);
-          matchedDaysByPlayer[edge.player2Id].add(edge.date);
-          matchCountByPlayer[edge.player1Id]++;
-          matchCountByPlayer[edge.player2Id]++;
-          alreadyPairedThisWeekend.add([edge.player1Id, edge.player2Id].sort().join("|"));
+        chosenEdges1.forEach(e => {
+          pendingMatches.push({ ...e, pass: 1 });
+          matchCountByPlayer[e.player1Id]++;
+          matchCountByPlayer[e.player2Id]++;
+          catPairedSet.add([e.player1Id, e.player2Id].sort().join("|"));
+          if (e.validDays.length === 1) {
+            provisionalDayByPlayer[e.player1Id].add(e.validDays[0].date);
+            provisionalDayByPlayer[e.player2Id].add(e.validDays[0].date);
+          }
+        });
 
-          generatedDrafts.push({
-            id: `draft-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
-            category: cat,
-            player1Id: edge.player1Id,
-            player2Id: edge.player2Id,
-            date: edge.date,
-            time: timeStr,
-            court: picked.court || "",
-            rank1: edge.rank1,
-            rank2: edge.rank2,
-            levelDiff: edge.levelDiff,
-            previousMeetings: edge.previousMeetings
-          });
-        };
-
-        chosenEdges1.forEach(commitDraftEdge);
-
-        // PASSO 2 (opzionale): se allowTwoMatchesWeekend è attivo, abbina chi è disponibile anche su un altro giorno
+        // PASSO 2 (opzionale): fino a 2 partite nel weekend per chi è disponibile su più giorni
         if (allowTwo && weekendDateList.length >= 2) {
           const secondPassPool = availPlayers.filter(p => {
             if (matchCountByPlayer[p.id] >= 2) return false;
-            return weekendDateList.some(dStr =>
-              !matchedDaysByPlayer[p.id].has(dStr) && !!this.getPlayerAvailabilityForDate(p.id, dStr)
-            );
+            const availDaysCount = weekendDateList.filter(dStr => !!this.getPlayerAvailabilityForDate(p.id, dStr)).length;
+            return availDaysCount >= 2 || matchCountByPlayer[p.id] === 0;
           });
           if (secondPassPool.length >= 2) {
-            const matrix2 = buildEdgeMatrix(secondPassPool, matchedDaysByPlayer);
+            const matrix2 = buildEdgeMatrix(secondPassPool, catPairedSet, provisionalDayByPlayer);
             const chosenEdges2 = this.solveOptimalCategoryMatching(secondPassPool.map(p => p.id), matrix2);
-            chosenEdges2.forEach(commitDraftEdge);
+            chosenEdges2.forEach(e => {
+              pendingMatches.push({ ...e, pass: 2 });
+              matchCountByPlayer[e.player1Id]++;
+              matchCountByPlayer[e.player2Id]++;
+              catPairedSet.add([e.player1Id, e.player2Id].sort().join("|"));
+            });
           }
         }
 
-        // Registra eventuali giocatori disponibili che non hanno trovato un accoppiamento
         availPlayers.forEach(p => {
           if (matchCountByPlayer[p.id] === 0) {
             const reason = availPlayers.length < 2
@@ -1054,11 +1081,7 @@
               : (availPlayers.length % 2 === 1
                   ? "Numero dispari di atleti disponibili o orario non compatibile"
                   : "Nessuna fascia oraria in comune con gli altri disponibili");
-            unmatched.push({
-              playerId: p.id,
-              category: cat,
-              reason
-            });
+            unmatched.push({ playerId: p.id, category: cat, reason });
           }
         });
       });
@@ -1068,11 +1091,263 @@
         return;
       }
 
-      // Ordina le bozze per data, ora e categoria
+      // =====================================================
+      // FASE 2: PIAZZAMENTO INTELLIGENTE SU CAMPI & ORARI
+      // 1) Coppie consecutive 1h30 + 1h30 = 3h tonde
+      // 2) Riempimento buchi di riscaldamento (strutture 0-1, 3-4, 5-6-7)
+      // 3) Zero mezz'ore orfane
+      // =====================================================
+      const generatedDrafts = [];
+      const playerScheduledDays = {}; // pid -> Set(dateStr)
+
+      const canMatchPlayAt = (matchObj, dateStr, startMin) => {
+        const p1 = matchObj.player1Id;
+        const p2 = matchObj.player2Id;
+        if (playerScheduledDays[p1] && playerScheduledDays[p1].has(dateStr)) return false;
+        if (playerScheduledDays[p2] && playerScheduledDays[p2].has(dateStr)) return false;
+        const s1 = this.getPlayerAvailabilityForDate(p1, dateStr);
+        const s2 = this.getPlayerAvailabilityForDate(p2, dateStr);
+        if (!s1 || !s2) return false;
+        const starts = this.getValidStartTimesForPair(p1, p2, dateStr, s1, s2, matchObj.durationMin, busyByPlayerDate);
+        return starts.includes(startMin);
+      };
+
+      const getFreshValidStartsByDay = (matchObj) => {
+        const result = [];
+        const p1 = matchObj.player1Id;
+        const p2 = matchObj.player2Id;
+        weekendDateList.forEach(dStr => {
+          if (playerScheduledDays[p1] && playerScheduledDays[p1].has(dStr)) return;
+          if (playerScheduledDays[p2] && playerScheduledDays[p2].has(dStr)) return;
+          const s1 = this.getPlayerAvailabilityForDate(p1, dStr);
+          const s2 = this.getPlayerAvailabilityForDate(p2, dStr);
+          if (!s1 || !s2) return;
+          const starts = this.getValidStartTimesForPair(p1, p2, dStr, s1, s2, matchObj.durationMin, busyByPlayerDate);
+          if (starts.length > 0) {
+            result.push({ date: dStr, starts });
+          }
+        });
+        return result;
+      };
+
+      const commitPlacedMatch = (matchObj, dateStr, startMin, courtName, meta = {}) => {
+        const dur = matchObj.durationMin;
+        registerBusy(matchObj.player1Id, dateStr, startMin, startMin + dur);
+        registerBusy(matchObj.player2Id, dateStr, startMin, startMin + dur);
+        if (!playerScheduledDays[matchObj.player1Id]) playerScheduledDays[matchObj.player1Id] = new Set();
+        if (!playerScheduledDays[matchObj.player2Id]) playerScheduledDays[matchObj.player2Id] = new Set();
+        playerScheduledDays[matchObj.player1Id].add(dateStr);
+        playerScheduledDays[matchObj.player2Id].add(dateStr);
+
+        for (let s = startMin; s < startMin + dur; s += 30) {
+          slotLoadMap[`${dateStr}|${s}`] = (slotLoadMap[`${dateStr}|${s}`] || 0) + 1;
+          if (courtName && freeCourtSlotsByDate[dateStr]?.[courtName]) {
+            freeCourtSlotsByDate[dateStr][courtName].delete(s);
+          }
+          if (courtName && activeCourtSlotsByDate[dateStr]?.[courtName]) {
+            activeCourtSlotsByDate[dateStr][courtName].add(s);
+          }
+        }
+
+        generatedDrafts.push({
+          id: `draft-${Date.now()}-${Math.floor(Math.random() * 1000000)}`,
+          category: matchObj.category,
+          player1Id: matchObj.player1Id,
+          player2Id: matchObj.player2Id,
+          date: dateStr,
+          time: this.formatMinutesToTime(startMin),
+          court: courtName || "",
+          rank1: matchObj.rank1,
+          rank2: matchObj.rank2,
+          levelDiff: matchObj.levelDiff,
+          previousMeetings: matchObj.previousMeetings,
+          heatingCovered: !!meta.heatingCovered,
+          paired90: !!meta.paired90
+        });
+      };
+
+      // --- FASE 2A: Accoppia le partite da 1h30 (Pre Ag. U12 + Pre Agonistica) in blocchi consecutivi da 3h tonde ---
+      const pool90 = pendingMatches.filter(m => m.durationMin === 90);
+      const pool60 = pendingMatches.filter(m => m.durationMin !== 90);
+      const placed90 = new Set();
+
+      if (hasConfiguredFreeCourts) {
+        while (pool90.length - placed90.size >= 2) {
+          let bestTandem = null;
+
+          for (let a = 0; a < pool90.length; a++) {
+            if (placed90.has(a)) continue;
+            const mA = pool90[a];
+            const daysA = getFreshValidStartsByDay(mA);
+
+            for (let b = 0; b < pool90.length; b++) {
+              if (b === a || placed90.has(b)) continue;
+              const mB = pool90[b];
+              // Evita che uno stesso giocatore giochi due partite nella coppia consecutiva sullo stesso giorno
+              if (
+                mA.player1Id === mB.player1Id || mA.player1Id === mB.player2Id ||
+                mA.player2Id === mB.player1Id || mA.player2Id === mB.player2Id
+              ) continue;
+
+              for (let dIdx = 0; dIdx < daysA.length; dIdx++) {
+                const { date: dStr, starts: startsA } = daysA[dIdx];
+                for (let sIdx = 0; sIdx < startsA.length; sIdx++) {
+                  const t0 = startsA[sIdx];
+                  const t1 = t0 + 90;
+                  if (!canMatchPlayAt(mB, dStr, t1)) continue;
+
+                  // Cerca il miglior campo libero per 180 minuti continui [t0, t0+180)
+                  const courtCandidates = this.findFreeCourtsForWindow(
+                    dStr, t0, 180, freeCourtSlotsByDate, activeCourtSlotsByDate, slotLoadMap, true
+                  );
+                  if (courtCandidates.length === 0) continue;
+
+                  const top = courtCandidates[0];
+                  // Piccolo bonus extra se i 2 match della coppia sono della stessa categoria (comodo per i maestri!)
+                  const sameCatBonus = (mA.category === mB.category) ? -4 : 0;
+                  const tandemScore = top.score + sameCatBonus;
+
+                  if (!bestTandem || tandemScore < bestTandem.score) {
+                    bestTandem = {
+                      idxA: a,
+                      idxB: b,
+                      date: dStr,
+                      t0,
+                      t1,
+                      courtName: top.courtName,
+                      heatingCovered: top.heatingCovered,
+                      score: tandemScore
+                    };
+                  }
+                }
+              }
+            }
+          }
+
+          if (!bestTandem) break;
+
+          // Calcola copertura riscaldamento individuale per ciascuno dei 2 match nella coppia
+          const evalA = this.evaluateCourtWindowScore(
+            bestTandem.date, bestTandem.courtName, bestTandem.t0, 90,
+            freeCourtSlotsByDate, activeCourtSlotsByDate, slotLoadMap, true
+          );
+          const evalB = this.evaluateCourtWindowScore(
+            bestTandem.date, bestTandem.courtName, bestTandem.t1, 90,
+            freeCourtSlotsByDate, activeCourtSlotsByDate, slotLoadMap, true
+          );
+          commitPlacedMatch(pool90[bestTandem.idxA], bestTandem.date, bestTandem.t0, bestTandem.courtName, {
+            heatingCovered: evalA ? evalA.heatingCovered : bestTandem.heatingCovered,
+            paired90: true
+          });
+          commitPlacedMatch(pool90[bestTandem.idxB], bestTandem.date, bestTandem.t1, bestTandem.courtName, {
+            heatingCovered: evalB ? evalB.heatingCovered : bestTandem.heatingCovered,
+            paired90: true
+          });
+          placed90.add(bestTandem.idxA);
+          placed90.add(bestTandem.idxB);
+        }
+      }
+
+      // Funzione comune per piazzare i match singoli rimasti (prima i 90m dispari, poi i 60m SAT)
+      const placeRemainingMatches = (list) => {
+        const placedIdx = new Set();
+
+        while (placedIdx.size < list.length) {
+          let bestGlobal = null;
+          let fallbackIdx = -1;
+
+          for (let i = 0; i < list.length; i++) {
+            if (placedIdx.has(i)) continue;
+            if (fallbackIdx === -1) fallbackIdx = i;
+            const mObj = list[i];
+            const dayOptions = getFreshValidStartsByDay(mObj);
+
+            if (hasConfiguredFreeCourts) {
+              dayOptions.forEach(({ date: dStr, starts }) => {
+                starts.forEach(t => {
+                  const courtCandidates = this.findFreeCourtsForWindow(
+                    dStr, t, mObj.durationMin, freeCourtSlotsByDate, activeCourtSlotsByDate, slotLoadMap, true
+                  );
+                  if (courtCandidates.length === 0) return;
+                  const top = courtCandidates[0];
+                  // Leggera priorità a chi ha meno opzioni di orario così non resta incastrato fuori
+                  const urgencyBonus = dayOptions.reduce((sum, x) => sum + x.starts.length, 0) * 0.5;
+                  const totalScore = top.score + urgencyBonus;
+                  if (!bestGlobal || totalScore < bestGlobal.score) {
+                    bestGlobal = {
+                      idx: i,
+                      date: dStr,
+                      startMin: t,
+                      courtName: top.courtName,
+                      heatingCovered: top.heatingCovered,
+                      score: totalScore
+                    };
+                  }
+                });
+              });
+            }
+          }
+
+          if (bestGlobal) {
+            commitPlacedMatch(list[bestGlobal.idx], bestGlobal.date, bestGlobal.startMin, bestGlobal.courtName, {
+              heatingCovered: bestGlobal.heatingCovered,
+              paired90: false
+            });
+            placedIdx.add(bestGlobal.idx);
+          } else {
+            // Nessun campo libero rimasto (o griglia campi vuota): piazza comunque con il miglior orario libero
+            const mObj = list[fallbackIdx];
+            const dayOptions = getFreshValidStartsByDay(mObj);
+            if (dayOptions.length > 0) {
+              const chosenDay = dayOptions[0];
+              const timeStr = this.pickBestStartTimeForMatch(chosenDay.date, chosenDay.starts, mObj.durationMin, slotLoadMap);
+              const startMin = this.parseTimeToMinutes(timeStr, 840);
+              commitPlacedMatch(mObj, chosenDay.date, startMin, "", { heatingCovered: false, paired90: false });
+            } else if (mObj.validDays && mObj.validDays.length > 0) {
+              const d0 = mObj.validDays[0];
+              const t0 = d0.validStarts[0] || 840;
+              commitPlacedMatch(mObj, d0.date, t0, "", { heatingCovered: false, paired90: false });
+            }
+            placedIdx.add(fallbackIdx);
+          }
+        }
+      };
+
+      // --- FASE 2B: Eventuali partite 1h30 rimaste singole (es. la 3ª su 3) ---
+      const remaining90 = pool90.filter((_, idx) => !placed90.has(idx));
+      if (remaining90.length > 0) {
+        placeRemainingMatches(remaining90);
+      }
+
+      // --- FASE 2C: Tutte le partite da 1h (SAT) — riempiono i buchi di riscaldamento e gli spazi rimasti ---
+      if (pool60.length > 0) {
+        placeRemainingMatches(pool60);
+      }
+
+      // Ricalcola la copertura riscaldamento finale su tutte le bozze (così se 2 match del torneo si affiancano nella stessa struttura, entrambi mostrano il badge)
+      generatedDrafts.forEach(d => {
+        if (!d.court) {
+          d.heatingCovered = false;
+          return;
+        }
+        const dur = this.getMatchDurationMinutes(d.category);
+        const startMin = this.parseTimeToMinutes(d.time, 840);
+        const totalHalfHours = dur / 30;
+        let heatedHalfHours = 0;
+        for (let t = startMin; t < startMin + dur; t += 30) {
+          if (this.isStructureHeatedAtSlot(d.date, d.court, t, freeCourtSlotsByDate, activeCourtSlotsByDate, hasConfiguredFreeCourts)) {
+            heatedHalfHours++;
+          }
+        }
+        d.heatingCovered = heatedHalfHours > 0 && heatedHalfHours >= Math.ceil(totalHalfHours / 2);
+      });
+
+      // Ordina le bozze per data, ora e campo/categoria
       generatedDrafts.sort((a, b) => {
         const dtA = `${a.date}T${a.time}`;
         const dtB = `${b.date}T${b.time}`;
         if (dtA !== dtB) return dtA.localeCompare(dtB);
+        if (a.court !== b.court) return (a.court || "zzz").localeCompare(b.court || "zzz");
         return a.category.localeCompare(b.category);
       });
 
@@ -1084,14 +1359,22 @@
       this.saveState(["adminPlanner"]);
       this.scrollToTop();
       const autoCourtsCount = generatedDrafts.filter(d => !!d.court).length;
+      const heatedCount = generatedDrafts.filter(d => d.heatingCovered).length;
+      const pairedCount = Math.floor(generatedDrafts.filter(d => d.paired90).length / 2);
+      const summaryParts = [];
+      if (hasConfiguredFreeCourts) {
+        summaryParts.push(`${autoCourtsCount}/${generatedDrafts.length} campi assegnati`);
+        if (heatedCount > 0) summaryParts.push(`${heatedCount} su riscaldamento attivo`);
+        if (pairedCount > 0) summaryParts.push(`${pairedCount} ${pairedCount === 1 ? 'coppia' : 'coppie'} 1h30+1h30`);
+      }
       this.showToast(
         generatedDrafts.length > 0
-          ? (hasConfiguredFreeCourts
-              ? `Generate ${generatedDrafts.length} partite (${autoCourtsCount} con campo assegnato automaticamente)! Supervisiona e pubblica.`
+          ? (summaryParts.length > 0
+              ? `Generate ${generatedDrafts.length} partite (${summaryParts.join(', ')})!`
               : `Generate ${generatedDrafts.length} partite in bozza! Supervisionale e scegli i campi prima di pubblicare.`)
           : "Nessun accoppiamento compatibile trovato con gli orari selezionati.",
         generatedDrafts.length > 0 ? "success" : "warning",
-        4500
+        5000
       );
     }
 
@@ -1197,6 +1480,10 @@
       if (field === "category") {
         draft.player1Id = "";
         draft.player2Id = "";
+      }
+      if (field === "date" || field === "time" || field === "court" || field === "category") {
+        draft.heatingCovered = false;
+        draft.paired90 = false;
       }
       if (field === "player1Id" || field === "player2Id" || field === "category") {
         this.recomputeDraftMatchMetadata(draft);
@@ -1777,6 +2064,8 @@
               const freeRanges = this.getCourtFreeRanges(activeDate, court.name);
               const isGreenset = court.surface.includes("Greenset");
               const titleText = `${court.label.toUpperCase()} - ${isGreenset ? 'GREENSET' : 'TERRA'}`;
+              const structure = this.getCourtStructure(court.name);
+              const structTag = structure ? structure.label.split(" (")[0] : "Campo autonomo";
 
               return `
                 <div class="space-y-1">
@@ -1785,6 +2074,7 @@
                     <div class="flex items-center gap-2 flex-wrap">
                       <span class="w-2 h-2 rounded-full ${isGreenset ? 'bg-emerald-500' : 'bg-amber-600'}"></span>
                       <span class="text-xs font-extrabold tracking-wide text-slate-700">${titleText}</span>
+                      <span class="text-[9.5px] font-bold px-1.5 py-0.2 rounded bg-slate-200/80 text-slate-600">${structTag}</span>
                       ${freeRanges.length > 0 ? freeRanges.map(r => `
                         <span class="text-[10px] font-mono font-black bg-emerald-100 text-emerald-900 border border-emerald-300 px-1.5 py-0.2 rounded-md">${r}</span>
                       `).join('') : `<span class="text-[10px] text-gray-400 font-medium">Nessuna fascia libera</span>`}
@@ -1992,6 +2282,8 @@
                               ${levelBadge}
                               ${meetingBadge}
                               ${timeRange ? `<span class="text-[10px] font-mono font-bold text-blue-900 bg-blue-50 px-1.5 py-0.2 rounded">${timeRange.range}</span>` : ''}
+                              ${d.heatingCovered ? `<span title="Sfrutta il riscaldamento già acceso nella stessa struttura" class="text-[10px] font-bold bg-orange-100 text-orange-900 border border-orange-200 px-1.5 py-0.2 rounded">🔥 Riscald. coperto</span>` : ''}
+                              ${d.paired90 ? `<span title="Accoppiata consecutivamente a un'altra partita da 1h30 (blocco 3h senza mezz'ore vuote)" class="text-[10px] font-bold bg-purple-100 text-purple-900 border border-purple-200 px-1.5 py-0.2 rounded">🔗 Coppia 1h30+1h30</span>` : ''}
                             </div>
                             <button type="button" onclick="app.removeDraftMatch('${safeId}')" title="Rimuovi dalla bozza" class="text-rose-500 hover:text-rose-700 hover:bg-rose-100 px-1.5 py-0.5 rounded text-xs font-black cursor-pointer">✕</button>
                           </div>
