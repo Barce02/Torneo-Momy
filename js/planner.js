@@ -406,6 +406,25 @@
       this.renderAdminPlannerView();
     }
 
+    isPlayerDoubleMatchEnabled(playerId) {
+      const planner = this.ensureAdminPlannerState();
+      if (!planner || !playerId) return false;
+      return !!(planner.availability[playerId] && planner.availability[playerId].allowDouble);
+    }
+
+    togglePlayerDoubleMatch(playerId) {
+      if (!this.isAdmin || !playerId) return;
+      const scrollY = window.scrollY || window.pageYOffset || 0;
+      const planner = this.ensureAdminPlannerState();
+      if (!planner.availability[playerId]) {
+        planner.availability[playerId] = { days: {}, note: "", allowDouble: false };
+      }
+      planner.availability[playerId].allowDouble = !planner.availability[playerId].allowDouble;
+      this.saveState(["adminPlanner"]);
+      window.scrollTo({ top: scrollY, behavior: "instant" });
+      requestAnimationFrame(() => window.scrollTo({ top: scrollY, behavior: "instant" }));
+    }
+
     togglePlannerAllowTwoMatches(checked) {
       if (!this.isAdmin) return;
       const planner = this.ensureAdminPlannerState();
@@ -1057,15 +1076,43 @@
           }
         });
 
-        // PASSO 2 (opzionale): fino a 2 partite nel weekend per chi è disponibile su più giorni
-        if (allowTwo && weekendDateList.length >= 2) {
+        // PASSO 2 (opzionale): fino a 2 partite nel weekend per chi ha il tasto "2x" attivo (o opzione globale attiva)
+        const canPlayerPlayTwo = (pid) => allowTwo || this.isPlayerDoubleMatchEnabled(pid);
+        const getPlayerTotalAvailMinutes = (pid) => {
+          return weekendDateList.reduce((sum, dStr) => {
+            const slot = this.getPlayerAvailabilityForDate(pid, dStr);
+            if (!slot) return sum;
+            const s = this.parseTimeToMinutes(slot.start, 840);
+            const e = this.parseTimeToMinutes(slot.end, 1140);
+            return sum + Math.max(0, e - s);
+          }, 0);
+        };
+
+        const hasAnyDoubleCandidate = availPlayers.some(p =>
+          canPlayerPlayTwo(p.id) &&
+          matchCountByPlayer[p.id] < 2 &&
+          getPlayerTotalAvailMinutes(p.id) >= durationMin * 2
+        );
+
+        if (hasAnyDoubleCandidate) {
           const secondPassPool = availPlayers.filter(p => {
+            if (matchCountByPlayer[p.id] === 0) return true; // Priorità a chi è rimasto fuori al Passo 1
             if (matchCountByPlayer[p.id] >= 2) return false;
-            const availDaysCount = weekendDateList.filter(dStr => !!this.getPlayerAvailabilityForDate(p.id, dStr)).length;
-            return availDaysCount >= 2 || matchCountByPlayer[p.id] === 0;
+            return canPlayerPlayTwo(p.id) && getPlayerTotalAvailMinutes(p.id) >= durationMin * 2;
           });
           if (secondPassPool.length >= 2) {
-            const matrix2 = buildEdgeMatrix(secondPassPool, catPairedSet, provisionalDayByPlayer);
+            const matrix2 = buildEdgeMatrix(secondPassPool, catPairedSet, null);
+            // Leggero bonus di priorità per includere eventuali giocatori rimasti fuori (matchCount === 0)
+            for (let i = 0; i < secondPassPool.length; i++) {
+              for (let j = i + 1; j < secondPassPool.length; j++) {
+                const edge = matrix2[i][j];
+                if (!edge) continue;
+                const unmatchedInEdge = (matchCountByPlayer[edge.player1Id] === 0 ? 1 : 0) + (matchCountByPlayer[edge.player2Id] === 0 ? 1 : 0);
+                if (unmatchedInEdge > 0) {
+                  edge.cost = Math.max(0.1, edge.cost - unmatchedInEdge * 30);
+                }
+              }
+            }
             const chosenEdges2 = this.solveOptimalCategoryMatching(secondPassPool.map(p => p.id), matrix2);
             chosenEdges2.forEach(e => {
               pendingMatches.push({ ...e, pass: 2 });
@@ -1101,12 +1148,20 @@
       // =====================================================
       const generatedDrafts = [];
       const playerScheduledDays = {}; // pid -> Set(dateStr)
+      const canPlayerPlayTwoGlobal = (pid) => allowTwo || this.isPlayerDoubleMatchEnabled(pid);
+
+      const getSameDayRepeatPenalty = (matchObj, dateStr) => {
+        let pen = 0;
+        if (playerScheduledDays[matchObj.player1Id] && playerScheduledDays[matchObj.player1Id].has(dateStr)) pen += 120;
+        if (playerScheduledDays[matchObj.player2Id] && playerScheduledDays[matchObj.player2Id].has(dateStr)) pen += 120;
+        return pen;
+      };
 
       const canMatchPlayAt = (matchObj, dateStr, startMin) => {
         const p1 = matchObj.player1Id;
         const p2 = matchObj.player2Id;
-        if (playerScheduledDays[p1] && playerScheduledDays[p1].has(dateStr)) return false;
-        if (playerScheduledDays[p2] && playerScheduledDays[p2].has(dateStr)) return false;
+        if (playerScheduledDays[p1] && playerScheduledDays[p1].has(dateStr) && !canPlayerPlayTwoGlobal(p1)) return false;
+        if (playerScheduledDays[p2] && playerScheduledDays[p2].has(dateStr) && !canPlayerPlayTwoGlobal(p2)) return false;
         const s1 = this.getPlayerAvailabilityForDate(p1, dateStr);
         const s2 = this.getPlayerAvailabilityForDate(p2, dateStr);
         if (!s1 || !s2) return false;
@@ -1119,16 +1174,18 @@
         const p1 = matchObj.player1Id;
         const p2 = matchObj.player2Id;
         weekendDateList.forEach(dStr => {
-          if (playerScheduledDays[p1] && playerScheduledDays[p1].has(dStr)) return;
-          if (playerScheduledDays[p2] && playerScheduledDays[p2].has(dStr)) return;
+          if (playerScheduledDays[p1] && playerScheduledDays[p1].has(dStr) && !canPlayerPlayTwoGlobal(p1)) return;
+          if (playerScheduledDays[p2] && playerScheduledDays[p2].has(dStr) && !canPlayerPlayTwoGlobal(p2)) return;
           const s1 = this.getPlayerAvailabilityForDate(p1, dStr);
           const s2 = this.getPlayerAvailabilityForDate(p2, dStr);
           if (!s1 || !s2) return;
           const starts = this.getValidStartTimesForPair(p1, p2, dStr, s1, s2, matchObj.durationMin, busyByPlayerDate);
           if (starts.length > 0) {
-            result.push({ date: dStr, starts });
+            result.push({ date: dStr, starts, sameDayPenalty: getSameDayRepeatPenalty(matchObj, dStr) });
           }
         });
+        // Preferisci giorni in cui i giocatori non hanno già una partita
+        result.sort((a, b) => a.sameDayPenalty - b.sameDayPenalty);
         return result;
       };
 
@@ -1207,7 +1264,8 @@
                   const top = courtCandidates[0];
                   // Piccolo bonus extra se i 2 match della coppia sono della stessa categoria (comodo per i maestri!)
                   const sameCatBonus = (mA.category === mB.category) ? -4 : 0;
-                  const tandemScore = top.score + sameCatBonus;
+                  const sameDayPen = getSameDayRepeatPenalty(mA, dStr) + getSameDayRepeatPenalty(mB, dStr);
+                  const tandemScore = top.score + sameCatBonus + sameDayPen;
 
                   if (!bestTandem || tandemScore < bestTandem.score) {
                     bestTandem = {
@@ -1274,7 +1332,8 @@
                   const top = courtCandidates[0];
                   // Leggera priorità a chi ha meno opzioni di orario così non resta incastrato fuori
                   const urgencyBonus = dayOptions.reduce((sum, x) => sum + x.starts.length, 0) * 0.5;
-                  const totalScore = top.score + urgencyBonus;
+                  const sameDayPen = getSameDayRepeatPenalty(mObj, dStr);
+                  const totalScore = top.score + urgencyBonus + sameDayPen;
                   if (!bestGlobal || totalScore < bestGlobal.score) {
                     bestGlobal = {
                       idx: i,
@@ -1856,9 +1915,9 @@
                   <option value="standings" ${sortMode === 'standings' ? 'selected' : ''}>Per Classifica</option>
                   <option value="alpha" ${sortMode === 'alpha' ? 'selected' : ''}>Alfabetico (A-Z)</option>
                 </select>
-                <label class="flex items-center gap-1.5 text-[11px] font-semibold text-blue-950 bg-blue-50 border border-blue-200 px-2.5 py-1.5 rounded-lg cursor-pointer whitespace-nowrap">
+                <label class="flex items-center gap-1.5 text-[11px] font-semibold text-blue-950 bg-blue-50 border border-blue-200 px-2.5 py-1.5 rounded-lg cursor-pointer whitespace-nowrap" title="Consente a tutti i giocatori disponibili di fare fino a 2 partite">
                   <input type="checkbox" ${planner.options?.allowTwoMatchesWeekend ? 'checked' : ''} onchange="app.togglePlannerAllowTwoMatches(this.checked)" class="w-3.5 h-3.5 text-blue-600 rounded border-gray-300 cursor-pointer">
-                  <span>Max 2 partite/weekend</span>
+                  <span>2x per tutti</span>
                 </label>
                 <button type="button" onclick="app.clearAllPlannerAvailability()" title="Azzera tutte le disponibilità segnate" class="text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2.5 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap">
                   Azzera
@@ -1867,7 +1926,7 @@
             </div>
 
             <div class="text-[10.5px] text-gray-500 flex items-center justify-between flex-wrap gap-1 pt-0.5">
-              <span>Un tap sul giorno = disponibile <strong>14:00–19:00</strong>. Tocca <strong>Orari</strong> solo se serve una fascia diversa.</span>
+              <span>Un tap sul giorno = disponibile <strong>14:00–19:00</strong>. Tocca <strong>2x</strong> se l'atleta può fare due partite, o <strong>Orari</strong> per cambiare fascia.</span>
             </div>
           </div>
 
@@ -1945,6 +2004,15 @@
                                   </button>
                                 `;
                               }).join('')}
+
+                              ${(() => {
+                                const isDoubleOn = this.isPlayerDoubleMatchEnabled(p.id);
+                                return `
+                                  <button type="button" onclick="app.togglePlayerDoubleMatch('${safePid}')" title="${isDoubleOn ? 'Doppia partita ATTIVA: questo atleta può fare fino a 2 partite' : 'Attiva se questo atleta può fare 2 partite nel weekend (o nello stesso giorno)'}" class="text-[11px] px-2 py-1 rounded-lg border transition cursor-pointer inline-flex items-center gap-0.5 select-none ${isDoubleOn ? 'bg-amber-400 hover:bg-amber-500 text-blue-950 border-amber-500 font-black shadow-2xs' : 'bg-white hover:bg-amber-50 text-gray-500 border-gray-300 font-bold'}">
+                                    <span>${isDoubleOn ? '✓2x' : '2x'}</span>
+                                  </button>
+                                `;
+                              })()}
 
                               ${isAvailable ? `
                                 <button type="button" onclick="app.togglePlannerPlayerEditor('${safePid}')" title="Personalizza orari o aggiungi una nota" class="text-[10.5px] px-2 py-1 rounded-lg font-bold border transition cursor-pointer inline-flex items-center gap-1 ${isEditing ? 'bg-slate-900 text-yellow-300 border-slate-900' : (hasCustomWindow || savedNote ? 'bg-blue-50 text-blue-800 border-blue-300 hover:bg-blue-100' : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-100 hover:text-gray-800')}">

@@ -1,6 +1,6 @@
 {
-  "version": "1.6.2",
-  "buildTime": 1798831800000,
-  "releasedAt": "2027-01-01T20:05:00+01:00",
-  "notes": "Fix definitivo selettore 'Altra data' con mini-calendario mensile HTML cliccabile (zero chiusure improvvise), rimozione user-select:none su input[type=date] e sincronizzazione automatica dei giorni extra tra Calendario e Pianifica"
+  "version": "1.6.3",
+  "buildTime": 1798837200000,
+  "releasedAt": "2027-01-01T21:42:00+01:00",
+  "notes": "Nuovo tasto rapido '2x' (Doppia Partita) su ogni singolo atleta in Pianifica, con supporto sia su due giorni diversi che nello stesso giorno senza sovrapposizioni"
 }
