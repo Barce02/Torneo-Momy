@@ -166,8 +166,8 @@
         sessionStorage.setItem("torneo_view_as_user", this.viewAsUser ? "true" : "false");
       } catch (e) {}
 
-      // Se eravamo nella tab "admin-accounts" o "players" e passiamo a vista utente, spostiamo su "groups" (Classifica)
-      if (this.viewAsUser && (this.currentTab === "admin-accounts" || this.currentTab === "players")) {
+      // Se eravamo in una tab solo admin e passiamo a vista utente, spostiamo su "groups" (Classifica)
+      if (this.viewAsUser && (this.currentTab === "admin-accounts" || this.currentTab === "admin-planner" || this.currentTab === "players")) {
         this.currentTab = "groups";
       }
 
@@ -1062,7 +1062,21 @@
 
       const adminNavTab = document.getElementById("nav-tab-admin-accounts");
       const mobileAdminNavTab = document.getElementById("mobile-tab-admin-accounts");
+      const plannerNavTab = document.getElementById("nav-tab-admin-planner");
+      const mobilePlannerNavTab = document.getElementById("mobile-tab-admin-planner");
       const isShowingAdminTab = this.isAdmin && !this.viewAsUser;
+      if (plannerNavTab) {
+        plannerNavTab.classList.toggle("hidden", !isShowingAdminTab);
+      }
+      if (mobilePlannerNavTab) {
+        if (isShowingAdminTab) {
+          mobilePlannerNavTab.classList.remove("hidden");
+          mobilePlannerNavTab.classList.add("flex");
+        } else {
+          mobilePlannerNavTab.classList.add("hidden");
+          mobilePlannerNavTab.classList.remove("flex");
+        }
+      }
       if (adminNavTab) {
         if (isShowingAdminTab) {
           adminNavTab.classList.remove("hidden");
@@ -1071,7 +1085,7 @@
           if (badge) badge.textContent = accountsCount;
         } else {
           adminNavTab.classList.add("hidden");
-          if (this.currentTab === "admin-accounts" || this.currentTab === "players") {
+          if (this.currentTab === "admin-accounts" || this.currentTab === "admin-planner" || this.currentTab === "players") {
             this.switchTab("groups");
           }
         }

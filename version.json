@@ -1,6 +1,6 @@
 {
-  "version": "1.5.5",
-  "buildTime": 1798825200000,
-  "releasedAt": "2027-01-01T18:40:00+01:00",
-  "notes": "Pacchetto B (1-3): Prossima Partita intelligente con fasce orarie e Aggiungi al Calendario (.ics), Bacheca Avvisi del Circolo in tempo reale, Scheda Atleta cliccabile dalla Classifica"
+  "version": "1.5.6",
+  "buildTime": 1798827000000,
+  "releasedAt": "2027-01-01T19:10:00+01:00",
+  "notes": "Nuova sezione Admin 'Disponibilità & Genera': raccolta disponibilità rapide (default 14:00-19:00), generazione automatica partite di pari livello con rivincite permesse, supervisione con scelta campi e controllo conflitti, pubblicazione 1-click"
 }

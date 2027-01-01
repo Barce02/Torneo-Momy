@@ -48,7 +48,7 @@
   <!-- Canvas Confetti per celebrazione finale -->
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
 
-  <link rel="stylesheet" href="css/styles.css?v=1.5.5">
+  <link rel="stylesheet" href="css/styles.css?v=1.5.6">
   <link rel="apple-touch-startup-image" href="assets/logo.jpg">
   <script>
     window._splashStartTime = Date.now();
@@ -182,7 +182,16 @@
             <span id="nav-account-label">Profilo</span>
           </button>
 
-          <!-- Tab 6: Gestione Account (Tutti gli Account - Riservato Esclusivamente Admin) -->
+          <!-- Tab 6: Pianifica Weekend (Disponibilità & Genera Partite - Solo Admin) -->
+          <button id="nav-tab-admin-planner" class="nav-tab-btn py-2 px-3.5 rounded-xl text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 border-b-2 border-transparent flex items-center gap-2 transition whitespace-nowrap hidden cursor-pointer" data-tab="admin-planner">
+            <svg class="w-4 h-4 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+            </svg>
+            <span>Disponibilità &amp; Genera</span>
+            <span id="nav-admin-planner-badge" class="hidden bg-amber-400 text-blue-950 font-black text-[10px] px-1.5 py-0.5 rounded-full shadow-sm">0</span>
+          </button>
+
+          <!-- Tab 7: Gestione Account (Tutti gli Account - Riservato Esclusivamente Admin) -->
           <button id="nav-tab-admin-accounts" class="nav-tab-btn py-2 px-3.5 rounded-xl text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 border-b-2 border-transparent flex items-center gap-2 transition whitespace-nowrap hidden cursor-pointer" data-tab="admin-accounts">
             <svg class="w-4 h-4 text-yellow-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/>
@@ -247,7 +256,12 @@
       <div id="account-container"></div>
     </div>
 
-    <!-- SEZIONE 6 ADMIN: TUTTI GLI ACCOUNT & COMPETIZIONI -->
+    <!-- SEZIONE 6 ADMIN: DISPONIBILITÀ & GENERAZIONE AUTOMATICA PARTITE -->
+    <div id="tab-panel-admin-planner" class="hidden">
+      <div id="admin-planner-container"></div>
+    </div>
+
+    <!-- SEZIONE 7 ADMIN: TUTTI GLI ACCOUNT & COMPETIZIONI -->
     <div id="tab-panel-admin-accounts" class="hidden">
       <div id="admin-accounts-container"></div>
     </div>
@@ -1769,7 +1783,18 @@
         <span class="text-[10px] tracking-tight font-medium">Profilo</span>
       </button>
 
-      <!-- Tab 6: Gestione Account (Solo Admin) -->
+      <!-- Tab 6: Disponibilità & Genera (Solo Admin) -->
+      <button id="mobile-tab-admin-planner" onclick="app.switchTab('admin-planner')" class="mobile-nav-btn flex-1 flex-col items-center justify-center py-1 sm:py-1.5 px-0.5 rounded-xl transition text-amber-300 hover:text-white cursor-pointer hidden" data-tab="admin-planner">
+        <div class="relative flex-shrink-0">
+          <svg class="w-6 h-6 mb-0.5 text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+          </svg>
+          <span id="mobile-admin-planner-badge" class="hidden absolute -top-1.5 -right-2 px-1 py-0.2 bg-yellow-400 text-blue-950 font-black text-[9px] rounded-full shadow-sm"></span>
+        </div>
+        <span class="text-[9.5px] tracking-tight font-bold">Pianifica</span>
+      </button>
+
+      <!-- Tab 7: Gestione Account (Solo Admin) -->
       <button id="mobile-tab-admin-accounts" onclick="app.switchTab('admin-accounts')" class="mobile-nav-btn flex-1 flex-col items-center justify-center py-1 sm:py-1.5 px-0.5 rounded-xl transition text-gray-400 hover:text-white cursor-pointer hidden" data-tab="admin-accounts">
         <div class="relative flex-shrink-0">
           <svg class="w-6 h-6 mb-0.5 text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1791,11 +1816,12 @@
   <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-database-compat.js"></script>
 
   <!-- Script Applicazione -->
-  <script src="js/data-seed.js?v=1.5.5"></script>
-  <script src="js/tournament.js?v=1.5.5"></script>
-  <script src="js/app.js?v=1.5.5"></script>
-  <script src="js/firebase-sync.js?v=1.5.5"></script>
-  <script src="js/accounts.js?v=1.5.5"></script>
-  <script src="js/schedule.js?v=1.5.5"></script>
+  <script src="js/data-seed.js?v=1.5.6"></script>
+  <script src="js/tournament.js?v=1.5.6"></script>
+  <script src="js/app.js?v=1.5.6"></script>
+  <script src="js/firebase-sync.js?v=1.5.6"></script>
+  <script src="js/accounts.js?v=1.5.6"></script>
+  <script src="js/schedule.js?v=1.5.6"></script>
+  <script src="js/planner.js?v=1.5.6"></script>
 </body>
 </html>

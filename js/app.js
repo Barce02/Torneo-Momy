@@ -9,8 +9,8 @@ function isUserAdmin(email) {
   return ADMIN_EMAILS.some(admin => admin.toLowerCase() === clean);
 }
 
-const APP_VERSION = "1.5.5";
-const APP_BUILD_TIME = 1798825200000;
+const APP_VERSION = "1.5.6";
+const APP_BUILD_TIME = 1798827000000;
 
 const ADMIN_EMAIL = "barcello.luca02@gmail.com";
 const USER_KEY = "torneo_momy_user_session_v7";
@@ -542,8 +542,8 @@ class App {
       tab = (this.isAdmin && !this.viewAsUser) ? "admin-accounts" : "groups";
     }
 
-    // Sicurezza: gli utenti standard e l'admin in preview utente non possono vedere tutti gli account
-    if (tab === "admin-accounts" && (!this.isAdmin || this.viewAsUser)) {
+    // Sicurezza: gli utenti standard e l'admin in preview utente non possono vedere le sezioni solo admin
+    if ((tab === "admin-accounts" || tab === "admin-planner") && (!this.isAdmin || this.viewAsUser)) {
       tab = "groups";
     }
 
@@ -723,7 +723,7 @@ class App {
   }
 
   renderTabContent() {
-    const tabPanels = ["players", "admin-accounts", "groups", "schedule", "bracket", "rules", "account"];
+    const tabPanels = ["players", "admin-planner", "admin-accounts", "groups", "schedule", "bracket", "rules", "account"];
     tabPanels.forEach(tp => {
       const el = document.getElementById(`tab-panel-${tp}`);
       if (el) {
@@ -738,6 +738,11 @@ class App {
     switch (this.currentTab) {
       case "players":
         this.renderPlayersView();
+        break;
+      case "admin-planner":
+        if (this.renderAdminPlannerView) {
+          this.renderAdminPlannerView();
+        }
         break;
       case "admin-accounts":
         this.renderAdminAccountsView(document.getElementById("admin-accounts-container"));
@@ -780,6 +785,9 @@ class App {
     }
 
     this.updateScheduleBadge();
+    if (this.updatePlannerBadge) {
+      this.updatePlannerBadge();
+    }
 
     this.renderTabContent();
   }
