@@ -1,6 +1,6 @@
 {
-  "version": "1.5.7",
-  "buildTime": 1798827900000,
-  "releasedAt": "2027-01-01T19:16:00+01:00",
-  "notes": "Pianifica compatto diviso per categorie (Pre Agonistica U12, Pre Agonistica, SAT): righe snelle a 1 tap, orari personalizzati a scomparsa su richiesta, supervisione raggruppata per categoria"
+  "version": "1.5.8",
+  "buildTime": 1798828800000,
+  "releasedAt": "2027-01-01T19:28:00+01:00",
+  "notes": "Nuova griglia Campi Liberi stile Wansport (Campi 0-7 x 09:00-20:00 a mezz'ore con selezione Da -> A) integrata nel generatore automatico con assegnazione campi senza conflitti"
 }

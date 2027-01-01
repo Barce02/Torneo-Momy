@@ -5,6 +5,12 @@
 
   const DEFAULT_START_TIME = "14:00";
   const DEFAULT_END_TIME = "19:00";
+  const COURT_GRID_HOURS = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+  const COURT_GRID_SLOTS = [];
+  COURT_GRID_HOURS.forEach(h => {
+    const hh = String(h).padStart(2, "0");
+    COURT_GRID_SLOTS.push(`${hh}:00`, `${hh}:30`);
+  });
 
   class PlannerMethods {
     ensureAdminPlannerState() {
@@ -12,6 +18,7 @@
       if (!this.state.adminPlanner || typeof this.state.adminPlanner !== "object") {
         this.state.adminPlanner = {
           availability: {},
+          courtAvailability: {},
           options: {
             allowTwoMatchesWeekend: false
           },
@@ -22,10 +29,223 @@
       }
       const p = this.state.adminPlanner;
       if (!p.availability || typeof p.availability !== "object") p.availability = {};
+      if (!p.courtAvailability || typeof p.courtAvailability !== "object") p.courtAvailability = {};
       if (!p.options || typeof p.options !== "object") p.options = { allowTwoMatchesWeekend: false };
       if (!Array.isArray(p.draftMatches)) p.draftMatches = [];
       if (!Array.isArray(p.unmatchedPlayers)) p.unmatchedPlayers = [];
       return p;
+    }
+
+    getCourtGridKey(courtName) {
+      const m = String(courtName || "").match(/(\d+)/);
+      return m ? `c${m[1]}` : String(courtName || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    }
+
+    getCourtFreeSlotSet(dateStr, courtName) {
+      const planner = this.ensureAdminPlannerState();
+      const key = this.getCourtGridKey(courtName);
+      const raw = planner?.courtAvailability?.[dateStr]?.[key];
+      const set = new Set();
+      if (Array.isArray(raw)) {
+        raw.forEach(t => { if (t) set.add(t); });
+      } else if (raw && typeof raw === "object") {
+        Object.values(raw).forEach(t => { if (t) set.add(t); });
+      }
+      return set;
+    }
+
+    setCourtFreeSlotSet(dateStr, courtName, slotSet) {
+      const planner = this.ensureAdminPlannerState();
+      if (!planner.courtAvailability[dateStr]) planner.courtAvailability[dateStr] = {};
+      const key = this.getCourtGridKey(courtName);
+      const arr = Array.from(slotSet || []).sort();
+      if (arr.length > 0) {
+        planner.courtAvailability[dateStr][key] = arr;
+      } else {
+        delete planner.courtAvailability[dateStr][key];
+        if (Object.keys(planner.courtAvailability[dateStr]).length === 0) {
+          delete planner.courtAvailability[dateStr];
+        }
+      }
+    }
+
+    getCourtFreeRanges(dateStr, courtName) {
+      const set = this.getCourtFreeSlotSet(dateStr, courtName);
+      if (set.size === 0) return [];
+      const indices = [];
+      COURT_GRID_SLOTS.forEach((slot, idx) => {
+        if (set.has(slot)) indices.push(idx);
+      });
+      if (indices.length === 0) return [];
+
+      const ranges = [];
+      let startIdx = indices[0];
+      let prevIdx = indices[0];
+      for (let i = 1; i < indices.length; i++) {
+        if (indices[i] === prevIdx + 1) {
+          prevIdx = indices[i];
+        } else {
+          ranges.push({ startIdx, endIdx: prevIdx });
+          startIdx = indices[i];
+          prevIdx = indices[i];
+        }
+      }
+      ranges.push({ startIdx, endIdx: prevIdx });
+
+      return ranges.map(r => {
+        const startTime = COURT_GRID_SLOTS[r.startIdx];
+        const endMin = this.parseTimeToMinutes(COURT_GRID_SLOTS[r.endIdx], 540) + 30;
+        const endTime = this.formatMinutesToTime(endMin);
+        return `${startTime}–${endTime}`;
+      });
+    }
+
+    getFreeCourtHalfHoursCount(dateStr = null, weekendDays = null) {
+      const courts = this.getCourtsList();
+      const dates = dateStr ? [dateStr] : (weekendDays || this.getPlannerWeekendDays()).map(d => d.date);
+      let total = 0;
+      dates.forEach(d => {
+        courts.forEach(c => {
+          total += this.getCourtFreeSlotSet(d, c.name).size;
+        });
+      });
+      return total;
+    }
+
+    getPublishedCourtBookedSlots(dateStr) {
+      const map = {}; // courtKey -> { slotTime: label }
+      const published = this.getPublishedMatchesForDate(dateStr);
+      published.forEach(item => {
+        const m = item.match;
+        if (!m || !m.court || !m.dateTime) return;
+        const cKey = this.getCourtGridKey(m.court);
+        if (!map[cKey]) map[cKey] = {};
+        const dur = this.getMatchDurationMinutes(item.category);
+        const startMin = this.parseTimeToMinutes(m.dateTime.split("T")[1] || "", 840);
+        const p1 = this.tournamentManager.getPlayer(m.player1Id);
+        const p2 = this.tournamentManager.getPlayer(m.player2Id);
+        const l1 = p1 ? (p1.lastName || p1.name || "").split(" ")[0] : "";
+        const l2 = p2 ? (p2.lastName || p2.name || "").split(" ")[0] : "";
+        const label = (l1 && l2) ? `${l1} vs ${l2}` : "Torneo";
+        for (let t = startMin; t < startMin + dur; t += 30) {
+          const tStr = this.formatMinutesToTime(t);
+          map[cKey][tStr] = label;
+        }
+      });
+      return map;
+    }
+
+    setPlannerCourtGridDay(dateStr) {
+      const scrollY = window.scrollY || window.pageYOffset || 0;
+      this.plannerCourtGridDate = dateStr;
+      this.plannerCourtSelectAnchor = null;
+      this.renderAdminPlannerView();
+      window.scrollTo({ top: scrollY, behavior: "instant" });
+      requestAnimationFrame(() => window.scrollTo({ top: scrollY, behavior: "instant" }));
+    }
+
+    cancelPlannerCourtAnchor() {
+      const scrollY = window.scrollY || window.pageYOffset || 0;
+      this.plannerCourtSelectAnchor = null;
+      this.renderAdminPlannerView();
+      window.scrollTo({ top: scrollY, behavior: "instant" });
+    }
+
+    handleCourtGridSlotClick(dateStr, courtName, slotIdx) {
+      if (!this.isAdmin || !dateStr || !courtName) return;
+      const scrollY = window.scrollY || window.pageYOffset || 0;
+      const bookedMap = this.getPublishedCourtBookedSlots(dateStr);
+      const cKey = this.getCourtGridKey(courtName);
+      const clickedSlot = COURT_GRID_SLOTS[slotIdx];
+      if (!clickedSlot) return;
+
+      if (bookedMap[cKey] && bookedMap[cKey][clickedSlot]) {
+        this.showToast(`Slot già occupato da una partita pubblicata (${bookedMap[cKey][clickedSlot]}).`, "info");
+        return;
+      }
+
+      const anchor = this.plannerCourtSelectAnchor;
+      const slotSet = this.getCourtFreeSlotSet(dateStr, courtName);
+
+      // Primo click (o cambio campo/giorno): imposta inizio selezione "Da → A"
+      if (!anchor || anchor.dateStr !== dateStr || anchor.courtName !== courtName) {
+        const isCurrentlyFree = slotSet.has(clickedSlot);
+        this.plannerCourtSelectAnchor = {
+          dateStr,
+          courtName,
+          slotIdx,
+          mode: isCurrentlyFree ? "remove" : "add"
+        };
+        this.renderAdminPlannerView();
+        window.scrollTo({ top: scrollY, behavior: "instant" });
+        return;
+      }
+
+      // Secondo click sullo stesso campo: applica a tutto l'intervallo [from..to]
+      const fromIdx = Math.min(anchor.slotIdx, slotIdx);
+      const toIdx = Math.max(anchor.slotIdx, slotIdx);
+      for (let i = fromIdx; i <= toIdx; i++) {
+        const t = COURT_GRID_SLOTS[i];
+        if (!t) continue;
+        if (bookedMap[cKey] && bookedMap[cKey][t]) continue;
+        if (anchor.mode === "add") {
+          slotSet.add(t);
+        } else {
+          slotSet.delete(t);
+        }
+      }
+
+      this.plannerCourtSelectAnchor = null;
+      this.setCourtFreeSlotSet(dateStr, courtName, slotSet);
+      this.saveState(["adminPlanner"]);
+      window.scrollTo({ top: scrollY, behavior: "instant" });
+      requestAnimationFrame(() => window.scrollTo({ top: scrollY, behavior: "instant" }));
+    }
+
+    applyCourtGridQuickRange(dateStr, courtName, startTime, endTime) {
+      if (!this.isAdmin || !dateStr || !courtName) return;
+      const scrollY = window.scrollY || window.pageYOffset || 0;
+      const bookedMap = this.getPublishedCourtBookedSlots(dateStr);
+      const cKey = this.getCourtGridKey(courtName);
+      const slotSet = this.getCourtFreeSlotSet(dateStr, courtName);
+      const startMin = this.parseTimeToMinutes(startTime, 840);
+      const endMin = this.parseTimeToMinutes(endTime, 1140);
+
+      for (let t = startMin; t < endMin; t += 30) {
+        const tStr = this.formatMinutesToTime(t);
+        if (bookedMap[cKey] && bookedMap[cKey][tStr]) continue;
+        if (COURT_GRID_SLOTS.includes(tStr)) slotSet.add(tStr);
+      }
+
+      this.plannerCourtSelectAnchor = null;
+      this.setCourtFreeSlotSet(dateStr, courtName, slotSet);
+      this.saveState(["adminPlanner"]);
+      window.scrollTo({ top: scrollY, behavior: "instant" });
+      requestAnimationFrame(() => window.scrollTo({ top: scrollY, behavior: "instant" }));
+    }
+
+    clearCourtGridRow(dateStr, courtName) {
+      if (!this.isAdmin || !dateStr || !courtName) return;
+      const scrollY = window.scrollY || window.pageYOffset || 0;
+      this.plannerCourtSelectAnchor = null;
+      this.setCourtFreeSlotSet(dateStr, courtName, new Set());
+      this.saveState(["adminPlanner"]);
+      window.scrollTo({ top: scrollY, behavior: "instant" });
+    }
+
+    clearCourtGridDay(dateStr) {
+      if (!this.isAdmin || !dateStr) return;
+      const count = this.getFreeCourtHalfHoursCount(dateStr);
+      if (count === 0) {
+        this.showToast("Nessuno slot libero selezionato per questa giornata.", "info");
+        return;
+      }
+      if (!confirm("Vuoi svuotare tutti gli slot liberi segnati per questa giornata?")) return;
+      const planner = this.ensureAdminPlannerState();
+      delete planner.courtAvailability[dateStr];
+      this.plannerCourtSelectAnchor = null;
+      this.saveState(["adminPlanner"]);
+      this.showToast("Campi liberi della giornata azzerati.", "info");
     }
 
     getPlannerWeekendDays() {
@@ -157,7 +377,12 @@
     // GESTIONE INTERAZIONE DISPONIBILITÀ
     // ==========================================
     setPlannerSubTab(subTab) {
-      this.plannerSubTab = subTab === "draft" ? "draft" : "availability";
+      if (subTab === "draft" || subTab === "courts" || subTab === "availability") {
+        this.plannerSubTab = subTab;
+      } else {
+        this.plannerSubTab = "availability";
+      }
+      this.plannerCourtSelectAnchor = null;
       this.renderAdminPlannerView();
       this.scrollToTop();
     }
@@ -497,6 +722,76 @@
       return this.formatMinutesToTime(bestStart);
     }
 
+    findFreeCourtsForWindow(dateStr, startMin, durationMin, freeCourtSlotsByDate) {
+      const courtsMap = freeCourtSlotsByDate[dateStr];
+      if (!courtsMap) return [];
+      const courtsList = this.getCourtsList();
+      const valid = [];
+
+      courtsList.forEach(c => {
+        const set = courtsMap[c.name];
+        if (!set || set.size === 0) return;
+        let ok = true;
+        for (let t = startMin; t < startMin + durationMin; t += 30) {
+          if (!set.has(t)) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) {
+          // Calcola dimensione blocco contiguo per strategia best-fit (evita di spezzare blocchi grandi)
+          let blockStart = startMin;
+          while (set.has(blockStart - 30)) blockStart -= 30;
+          let blockEnd = startMin + durationMin;
+          while (set.has(blockEnd)) blockEnd += 30;
+          const blockLen = blockEnd - blockStart;
+          const atEdge = (startMin === blockStart || (startMin + durationMin) === blockEnd) ? 0 : 1;
+          valid.push({ courtName: c.name, blockLen, atEdge });
+        }
+      });
+
+      // Best-fit: preferisce i bordi del blocco libero (così restano blocchi continui!) e blocchi più aderenti
+      valid.sort((a, b) => a.atEdge - b.atEdge || a.blockLen - b.blockLen);
+      return valid;
+    }
+
+    pickBestStartTimeAndCourtForMatch(dateStr, validStarts, durationMin, slotLoadMap, freeCourtSlotsByDate, hasConfiguredFreeCourts) {
+      if (!validStarts || validStarts.length === 0) {
+        return { time: DEFAULT_START_TIME, court: "" };
+      }
+
+      if (hasConfiguredFreeCourts) {
+        let bestChoice = null;
+        validStarts.forEach(t => {
+          const freeCourts = this.findFreeCourtsForWindow(dateStr, t, durationMin, freeCourtSlotsByDate);
+          if (freeCourts.length === 0) return;
+          let maxLoad = 0;
+          for (let s = t; s < t + durationMin; s += 30) {
+            const load = slotLoadMap[`${dateStr}|${s}`] || 0;
+            if (load > maxLoad) maxLoad = load;
+          }
+          const topCourt = freeCourts[0];
+          const score = topCourt.atEdge * 50 + maxLoad * 10 + (topCourt.blockLen / 60);
+          if (!bestChoice || score < bestChoice.score) {
+            bestChoice = { startMin: t, court: topCourt.courtName, score };
+          }
+        });
+
+        if (bestChoice) {
+          const courtSet = freeCourtSlotsByDate[dateStr]?.[bestChoice.court];
+          for (let s = bestChoice.startMin; s < bestChoice.startMin + durationMin; s += 30) {
+            slotLoadMap[`${dateStr}|${s}`] = (slotLoadMap[`${dateStr}|${s}`] || 0) + 1;
+            if (courtSet) courtSet.delete(s);
+          }
+          return { time: this.formatMinutesToTime(bestChoice.startMin), court: bestChoice.court };
+        }
+      }
+
+      // Fallback senza campo libero trovato (o se la griglia campi liberi è vuota)
+      const time = this.pickBestStartTimeForMatch(dateStr, validStarts, durationMin, slotLoadMap);
+      return { time, court: "" };
+    }
+
     generateAutomaticWeekendDraft() {
       if (!this.isAdmin) return;
       const planner = this.ensureAdminPlannerState();
@@ -516,6 +811,24 @@
       const alreadyPairedThisWeekend = new Set();
       const weekendDateSet = new Set(weekendDateList);
 
+      // Costruisci mappa degli slot campo liberi segnati nella griglia stile Wansport
+      const freeCourtSlotsByDate = {};
+      let totalConfiguredCourtSlots = 0;
+      const courtsList = this.getCourtsList();
+      weekendDateList.forEach(dStr => {
+        freeCourtSlotsByDate[dStr] = {};
+        courtsList.forEach(c => {
+          const slotStrSet = this.getCourtFreeSlotSet(dStr, c.name);
+          const minSet = new Set();
+          slotStrSet.forEach(tStr => {
+            minSet.add(this.parseTimeToMinutes(tStr, 840));
+          });
+          freeCourtSlotsByDate[dStr][c.name] = minSet;
+          totalConfiguredCourtSlots += minSet.size;
+        });
+      });
+      const hasConfiguredFreeCourts = totalConfiguredCourtSlots > 0;
+
       const registerBusy = (pid, dateStr, startMin, endMin) => {
         const key = `${pid}|${dateStr}`;
         if (!busyByPlayerDate[key]) busyByPlayerDate[key] = [];
@@ -533,6 +846,14 @@
         const endMin = startMin + dur;
         for (let s = startMin; s < endMin; s += 30) {
           slotLoadMap[`${dStr}|${s}`] = (slotLoadMap[`${dStr}|${s}`] || 0) + 1;
+          // Rimuove dagli slot liberi eventuali slot già occupati in calendario ufficiale
+          if (m.court && freeCourtSlotsByDate[dStr]) {
+            courtsList.forEach(c => {
+              if (this.isSameCourt(c.name, m.court)) {
+                freeCourtSlotsByDate[dStr][c.name].delete(s);
+              }
+            });
+          }
         }
         if (m.player1Id) registerBusy(m.player1Id, dStr, startMin, endMin);
         if (m.player2Id) registerBusy(m.player2Id, dStr, startMin, endMin);
@@ -597,7 +918,7 @@
               const repeatPenalty = prevMeetings === 0 ? 0 : (8 + (prevMeetings - 1) * 14);
               const lowPlayedBonus = (st1.played === 0 || st2.played === 0) ? -2 : 0;
 
-              // Cerca i giorni validi in comune
+              // Cerca i giorni validi in comune (dando priorità ai giorni con campo libero in griglia)
               let bestDayChoice = null;
               for (let dIdx = 0; dIdx < weekendDateList.length; dIdx++) {
                 const dStr = weekendDateList[dIdx];
@@ -612,16 +933,30 @@
                 const validStarts = this.getValidStartTimesForPair(p1.id, p2.id, dStr, s1, s2, durationMin, busyByPlayerDate);
                 if (validStarts.length === 0) continue;
 
-                // Preferisce il giorno con più flessibilità oraria (o minor carico attuale)
-                const minSlotLoad = Math.min(...validStarts.map(t => slotLoadMap[`${dStr}|${t}`] || 0));
-                if (!bestDayChoice || minSlotLoad < bestDayChoice.minSlotLoad) {
-                  bestDayChoice = { date: dStr, validStarts, minSlotLoad };
+                let courtStarts = [];
+                if (hasConfiguredFreeCourts) {
+                  courtStarts = validStarts.filter(t =>
+                    this.findFreeCourtsForWindow(dStr, t, durationMin, freeCourtSlotsByDate).length > 0
+                  );
+                }
+
+                const hasCourtOnDay = courtStarts.length > 0;
+                const startsToUse = hasCourtOnDay ? courtStarts : validStarts;
+                const minSlotLoad = Math.min(...startsToUse.map(t => slotLoadMap[`${dStr}|${t}`] || 0));
+
+                if (
+                  !bestDayChoice ||
+                  (hasCourtOnDay && !bestDayChoice.hasCourtOnDay) ||
+                  (hasCourtOnDay === bestDayChoice.hasCourtOnDay && minSlotLoad < bestDayChoice.minSlotLoad)
+                ) {
+                  bestDayChoice = { date: dStr, validStarts: startsToUse, hasCourtOnDay, minSlotLoad };
                 }
               }
 
               if (!bestDayChoice) continue;
 
-              const totalCost = Math.max(0.1, levelCost + repeatPenalty + lowPlayedBonus);
+              const noCourtPenalty = (hasConfiguredFreeCourts && !bestDayChoice.hasCourtOnDay) ? 25 : 0;
+              const totalCost = Math.max(0.1, levelCost + repeatPenalty + lowPlayedBonus + noCourtPenalty);
               const edge = {
                 category: cat,
                 player1Id: p1.id,
@@ -661,7 +996,15 @@
           const freshStarts = (s1 && s2)
             ? this.getValidStartTimesForPair(edge.player1Id, edge.player2Id, edge.date, s1, s2, durationMin, busyByPlayerDate)
             : edge.validStarts;
-          const timeStr = this.pickBestStartTimeForMatch(edge.date, freshStarts.length > 0 ? freshStarts : edge.validStarts, durationMin, slotLoadMap);
+          const picked = this.pickBestStartTimeAndCourtForMatch(
+            edge.date,
+            freshStarts.length > 0 ? freshStarts : edge.validStarts,
+            durationMin,
+            slotLoadMap,
+            freeCourtSlotsByDate,
+            hasConfiguredFreeCourts
+          );
+          const timeStr = picked.time;
           const startMin = this.parseTimeToMinutes(timeStr, 840);
           registerBusy(edge.player1Id, edge.date, startMin, startMin + durationMin);
           registerBusy(edge.player2Id, edge.date, startMin, startMin + durationMin);
@@ -678,7 +1021,7 @@
             player2Id: edge.player2Id,
             date: edge.date,
             time: timeStr,
-            court: "",
+            court: picked.court || "",
             rank1: edge.rank1,
             rank2: edge.rank2,
             levelDiff: edge.levelDiff,
@@ -740,9 +1083,12 @@
 
       this.saveState(["adminPlanner"]);
       this.scrollToTop();
+      const autoCourtsCount = generatedDrafts.filter(d => !!d.court).length;
       this.showToast(
         generatedDrafts.length > 0
-          ? `Generate ${generatedDrafts.length} partite in bozza! Supervisionale e scegli i campi prima di pubblicare.`
+          ? (hasConfiguredFreeCourts
+              ? `Generate ${generatedDrafts.length} partite (${autoCourtsCount} con campo assegnato automaticamente)! Supervisiona e pubblica.`
+              : `Generate ${generatedDrafts.length} partite in bozza! Supervisionale e scegli i campi prima di pubblicare.`)
           : "Nessun accoppiamento compatibile trovato con gli orari selezionati.",
         generatedDrafts.length > 0 ? "success" : "warning",
         4500
@@ -1019,6 +1365,8 @@
 
       const availCountTotal = this.getAvailablePlayerCountForWeekend(weekendDays);
       const draftCount = (planner.draftMatches || []).length;
+      const freeCourtHours = this.getFreeCourtHalfHoursCount(null, weekendDays) / 2;
+      const freeCourtHoursLabel = Number.isInteger(freeCourtHours) ? `${freeCourtHours}h` : `${freeCourtHours.toFixed(1)}h`;
       const weekendSummaryLabel = weekendDays.map(d => d.fullLabel).join(" • ");
 
       let html = `
@@ -1030,7 +1378,7 @@
                 <span class="bg-yellow-400 text-blue-950 text-[9.5px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full">Solo Admin</span>
                 <span class="text-[11px] text-blue-200 font-semibold truncate">${this.escapeHtml(weekendSummaryLabel)}</span>
               </div>
-              <h2 class="text-base sm:text-lg font-black tracking-tight mt-0.5">Disponibilità &amp; Genera Partite</h2>
+              <h2 class="text-base sm:text-lg font-black tracking-tight mt-0.5">Disponibilità, Campi &amp; Genera</h2>
             </div>
 
             <div class="flex items-center gap-2 flex-wrap flex-shrink-0">
@@ -1044,21 +1392,27 @@
             </div>
           </div>
 
-          <!-- Switcher 2 Passaggi Compatto -->
-          <div class="bg-white rounded-xl border border-gray-200 shadow-2xs p-1.5 flex items-center gap-1.5">
-            <button type="button" onclick="app.setPlannerSubTab('availability')" class="flex-1 py-2 px-3 rounded-lg text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${subTab === 'availability' ? 'bg-blue-950 text-yellow-300 shadow-xs' : 'text-gray-600 hover:bg-gray-100'}">
-              <span>1. Disponibilità</span>
-              <span class="text-[10px] px-1.5 py-0.2 rounded-full ${subTab === 'availability' ? 'bg-yellow-400 text-blue-950' : 'bg-gray-200 text-gray-700'}">${availCountTotal}</span>
+          <!-- Switcher 3 Passaggi Compatto -->
+          <div class="bg-white rounded-xl border border-gray-200 shadow-2xs p-1.5 grid grid-cols-3 gap-1">
+            <button type="button" onclick="app.setPlannerSubTab('availability')" class="py-2 px-2 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${subTab === 'availability' ? 'bg-blue-950 text-yellow-300 shadow-xs' : 'text-gray-600 hover:bg-gray-100'}">
+              <span class="truncate">1. Giocatori</span>
+              <span class="text-[10px] px-1.5 py-0.2 rounded-full flex-shrink-0 ${subTab === 'availability' ? 'bg-yellow-400 text-blue-950' : 'bg-gray-200 text-gray-700'}">${availCountTotal}</span>
             </button>
-            <button type="button" onclick="app.setPlannerSubTab('draft')" class="flex-1 py-2 px-3 rounded-lg text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${subTab === 'draft' ? 'bg-blue-950 text-yellow-300 shadow-xs' : 'text-gray-600 hover:bg-gray-100'}">
-              <span>2. Supervisione &amp; Pubblica</span>
-              <span class="text-[10px] px-1.5 py-0.2 rounded-full ${draftCount > 0 ? (subTab === 'draft' ? 'bg-emerald-400 text-slate-950' : 'bg-emerald-600 text-white') : 'bg-gray-200 text-gray-600'}">${draftCount}</span>
+            <button type="button" onclick="app.setPlannerSubTab('courts')" class="py-2 px-2 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${subTab === 'courts' ? 'bg-blue-950 text-yellow-300 shadow-xs' : 'text-gray-600 hover:bg-gray-100'}">
+              <span class="truncate">2. Campi</span>
+              <span class="text-[10px] px-1.5 py-0.2 rounded-full flex-shrink-0 ${freeCourtHours > 0 ? (subTab === 'courts' ? 'bg-emerald-400 text-slate-950' : 'bg-emerald-600 text-white') : 'bg-gray-200 text-gray-600'}">${freeCourtHoursLabel}</span>
+            </button>
+            <button type="button" onclick="app.setPlannerSubTab('draft')" class="py-2 px-2 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${subTab === 'draft' ? 'bg-blue-950 text-yellow-300 shadow-xs' : 'text-gray-600 hover:bg-gray-100'}">
+              <span class="truncate">3. Bozza</span>
+              <span class="text-[10px] px-1.5 py-0.2 rounded-full flex-shrink-0 ${draftCount > 0 ? (subTab === 'draft' ? 'bg-emerald-400 text-slate-950' : 'bg-emerald-600 text-white') : 'bg-gray-200 text-gray-600'}">${draftCount}</span>
             </button>
           </div>
       `;
 
       if (subTab === "availability") {
         html += this.renderPlannerAvailabilityTabHtml(planner, weekendDays, catFilter, sortMode, searchQuery, availCountTotal);
+      } else if (subTab === "courts") {
+        html += this.renderPlannerCourtsTabHtml(planner, weekendDays, availCountTotal);
       } else {
         html += this.renderPlannerDraftTabHtml(planner, weekendDays);
       }
@@ -1331,6 +1685,190 @@
             <button type="button" onclick="app.generateAutomaticWeekendDraft()" class="w-full sm:w-auto bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black text-xs sm:text-sm px-5 py-2.5 rounded-xl shadow transition cursor-pointer flex items-center justify-center gap-1.5">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
               <span>Genera Bozza Partite (${availCountTotal})</span>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    renderPlannerCourtsTabHtml(planner, weekendDays, availCountTotal) {
+      const validDates = weekendDays.map(d => d.date);
+      let activeDate = this.plannerCourtGridDate;
+      if (!activeDate || !validDates.includes(activeDate)) {
+        activeDate = validDates[0] || this.formatIsoDateLocal(new Date());
+        this.plannerCourtGridDate = activeDate;
+      }
+
+      const activeDayObj = weekendDays.find(d => d.date === activeDate) || { fullLabel: this.formatDate(activeDate), date: activeDate };
+      const courtsList = this.getCourtsList();
+      const bookedMap = this.getPublishedCourtBookedSlots(activeDate);
+      const anchor = this.plannerCourtSelectAnchor;
+      const dayHalfHours = this.getFreeCourtHalfHoursCount(activeDate);
+      const dayHours = dayHalfHours / 2;
+      const dayHoursText = Number.isInteger(dayHours) ? `${dayHours} ore` : `${dayHours.toFixed(1)} ore`;
+
+      return `
+        <div class="space-y-3.5">
+          <!-- Barra Giorni + Link Wansport + Istruzioni -->
+          <div class="bg-white rounded-2xl border border-gray-200 shadow-2xs p-3.5 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <!-- Switcher Giorni Weekend -->
+              <div class="flex items-center gap-1.5 flex-wrap">
+                ${weekendDays.map(d => {
+                  const isSel = d.date === activeDate;
+                  const h = this.getFreeCourtHalfHoursCount(d.date) / 2;
+                  const hLbl = h > 0 ? (Number.isInteger(h) ? `${h}h` : `${h.toFixed(1)}h`) : "0h";
+                  return `
+                    <button type="button" onclick="app.setPlannerCourtGridDay('${d.date}')" class="text-xs px-3 py-1.5 rounded-xl font-black transition cursor-pointer flex items-center gap-1.5 ${isSel ? 'bg-blue-950 text-yellow-300 shadow-xs ring-2 ring-yellow-400/60' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'}">
+                      <span>${d.fullLabel}</span>
+                      <span class="text-[10px] px-1.5 py-0.2 rounded-full ${h > 0 ? (isSel ? 'bg-emerald-400 text-slate-950' : 'bg-emerald-100 text-emerald-800') : (isSel ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-600')}">${hLbl}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+
+              <!-- Link Wansport & Svuota -->
+              <div class="flex items-center gap-2 flex-wrap">
+                <a href="https://momysportvillage.wansport.com" target="_blank" rel="noopener noreferrer" class="text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 px-3 py-1.5 rounded-xl transition inline-flex items-center gap-1">
+                  <span>Apri Wansport</span>
+                  <span>↗</span>
+                </a>
+                <button type="button" onclick="app.clearCourtGridDay('${activeDate}')" class="text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-3 py-1.5 rounded-xl transition cursor-pointer">
+                  Svuota giorno
+                </button>
+              </div>
+            </div>
+
+            <!-- Banner guida 2-click (o stato anchor attivo) -->
+            ${anchor && anchor.dateStr === activeDate ? `
+              <div class="bg-yellow-100 border-2 border-yellow-400 text-slate-950 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-bold">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full ${anchor.mode === 'add' ? 'bg-emerald-600' : 'bg-rose-600'} animate-ping flex-shrink-0"></span>
+                  <span>
+                    ${anchor.mode === 'add'
+                      ? `Inizio libero: <strong>${this.escapeHtml(anchor.courtName)}</strong> dalle <strong>${COURT_GRID_SLOTS[anchor.slotIdx]}</strong> — ora clicca l'ultima mezz'ora libera sullo stesso campo!`
+                      : `Rimozione su <strong>${this.escapeHtml(anchor.courtName)}</strong> da <strong>${COURT_GRID_SLOTS[anchor.slotIdx]}</strong> — ora clicca la fine da togliere!`}
+                  </span>
+                </div>
+                <button type="button" onclick="app.cancelPlannerCourtAnchor()" class="bg-slate-900 text-yellow-300 px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer flex-shrink-0">
+                  Annulla
+                </button>
+              </div>
+            ` : `
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                <span>
+                  <strong>Come funziona:</strong> su ogni campo clicca l'ora di <strong>inizio</strong> e poi l'ora di <strong>fine</strong> libera (es. <span class="font-mono font-bold text-emerald-700">12:00</span> → seconda metà di <span class="font-mono font-bold text-emerald-700">16:00</span> = <strong>12:00–17:00</strong>).
+                </span>
+                <div class="flex items-center gap-2.5 font-semibold flex-shrink-0">
+                  <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-gray-300 inline-block"></span> Non libero</span>
+                  <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-emerald-500 inline-block"></span> Libero torneo</span>
+                  <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-blue-600 inline-block"></span> Già in calendario</span>
+                </div>
+              </div>
+            `}
+          </div>
+
+          <!-- GRIGLIA STILE WANSPORT (CAMPI 0–7) -->
+          <div class="bg-slate-100/90 rounded-2xl border border-gray-200 p-3 sm:p-4 space-y-3">
+            ${courtsList.map(court => {
+              const safeCourtJs = String(court.name).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+              const cKey = this.getCourtGridKey(court.name);
+              const freeSet = this.getCourtFreeSlotSet(activeDate, court.name);
+              const freeRanges = this.getCourtFreeRanges(activeDate, court.name);
+              const isGreenset = court.surface.includes("Greenset");
+              const titleText = `${court.label.toUpperCase()} - ${isGreenset ? 'GREENSET' : 'TERRA'}`;
+
+              return `
+                <div class="space-y-1">
+                  <!-- Intestazione stile Wansport -->
+                  <div class="flex items-center justify-between gap-2 flex-wrap px-0.5">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="w-2 h-2 rounded-full ${isGreenset ? 'bg-emerald-500' : 'bg-amber-600'}"></span>
+                      <span class="text-xs font-extrabold tracking-wide text-slate-700">${titleText}</span>
+                      ${freeRanges.length > 0 ? freeRanges.map(r => `
+                        <span class="text-[10px] font-mono font-black bg-emerald-100 text-emerald-900 border border-emerald-300 px-1.5 py-0.2 rounded-md">${r}</span>
+                      `).join('') : `<span class="text-[10px] text-gray-400 font-medium">Nessuna fascia libera</span>`}
+                    </div>
+                    <div class="flex items-center gap-1">
+                      <button type="button" onclick="app.applyCourtGridQuickRange('${activeDate}', '${safeCourtJs}', '14:00', '19:00')" title="Segna libero tutto il pomeriggio 14:00–19:00" class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 transition cursor-pointer">
+                        + 14–19
+                      </button>
+                      ${freeSet.size > 0 ? `
+                        <button type="button" onclick="app.clearCourtGridRow('${activeDate}', '${safeCourtJs}')" title="Svuota questo campo" class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 transition cursor-pointer">
+                          Pulisci
+                        </button>
+                      ` : ''}
+                    </div>
+                  </div>
+
+                  <!-- Barra Oraria Orizzontale 09:00 – 19:30 (stile Wansport con mezz'ore) -->
+                  <div class="overflow-x-auto pb-1">
+                    <div class="grid grid-cols-11 min-w-[770px] rounded-lg overflow-hidden border border-gray-300 bg-gray-200 select-none shadow-2xs">
+                      ${COURT_GRID_HOURS.map((h, hIdx) => {
+                        const hh = String(h).padStart(2, "0");
+                        const idx0 = hIdx * 2;
+                        const idx1 = hIdx * 2 + 1;
+                        const t0 = COURT_GRID_SLOTS[idx0];
+                        const t1 = COURT_GRID_SLOTS[idx1];
+
+                        const booked0 = bookedMap[cKey]?.[t0] || "";
+                        const booked1 = bookedMap[cKey]?.[t1] || "";
+                        const free0 = freeSet.has(t0);
+                        const free1 = freeSet.has(t1);
+                        const isAnchor0 = anchor && anchor.dateStr === activeDate && anchor.courtName === court.name && anchor.slotIdx === idx0;
+                        const isAnchor1 = anchor && anchor.dateStr === activeDate && anchor.courtName === court.name && anchor.slotIdx === idx1;
+
+                        const cellCls = (isAnchor, booked, free) => {
+                          if (isAnchor) return "bg-yellow-400 text-blue-950 ring-2 ring-inset ring-blue-900 animate-pulse";
+                          if (booked) return "bg-blue-600 text-white cursor-not-allowed";
+                          if (free) return "bg-emerald-500 hover:bg-emerald-600 text-white";
+                          return "bg-gray-200 hover:bg-emerald-100 text-gray-700";
+                        };
+
+                        const end0 = `${hh}:30`;
+                        const end1 = `${String(h + 1).padStart(2, "0")}:00`;
+                        const hourLabelColor = (booked0 && booked1) || (free0 && free1)
+                          ? "text-white drop-shadow-xs"
+                          : (isAnchor0 || isAnchor1 ? "text-blue-950" : "text-slate-700");
+
+                        return `
+                          <div class="relative h-14 flex border-r border-white/90 last:border-r-0">
+                            <!-- Prima mezz'ora (:00 - :30) -->
+                            <button type="button"
+                              onclick="app.handleCourtGridSlotClick('${activeDate}', '${safeCourtJs}', ${idx0})"
+                              title="${booked0 ? `Occupato: ${this.escapeHtml(booked0)} (${t0}–${end0})` : `${court.label} • ${t0}–${end0} (${free0 ? 'Libero' : 'Tocca per selezionare'})`}"
+                              class="w-1/2 h-full border-r border-white/50 transition cursor-pointer ${cellCls(isAnchor0, booked0, free0)}">
+                            </button>
+                            <!-- Seconda mezz'ora (:30 - +1:00) -->
+                            <button type="button"
+                              onclick="app.handleCourtGridSlotClick('${activeDate}', '${safeCourtJs}', ${idx1})"
+                              title="${booked1 ? `Occupato: ${this.escapeHtml(booked1)} (${t1}–${end1})` : `${court.label} • ${t1}–${end1} (${free1 ? 'Libero' : 'Tocca per selezionare'})`}"
+                              class="w-1/2 h-full transition cursor-pointer ${cellCls(isAnchor1, booked1, free1)}">
+                            </button>
+
+                            <!-- Etichetta Ora centrata stile Wansport -->
+                            <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-0.5">
+                              <span class="text-xs sm:text-[13px] font-bold tracking-tight ${hourLabelColor}">${hh}:00</span>
+                              ${(booked0 || booked1) ? `<span class="text-[8.5px] font-extrabold text-white/95 truncate max-w-full px-1 leading-none mt-0.5">${this.escapeHtml((booked0 || booked1).slice(0, 12))}</span>` : ''}
+                            </div>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- Barra Finale -->
+          <div class="bg-white rounded-2xl border border-gray-200 shadow-2xs p-3.5 flex flex-col sm:flex-row items-center justify-between gap-2.5">
+            <span class="text-xs text-gray-600">
+              ${activeDayObj.fullLabel}: <strong>${dayHoursText} libere</strong> segnate. L'algoritmo assegnerà automaticamente i campi liberi alle partite!
+            </span>
+            <button type="button" onclick="app.generateAutomaticWeekendDraft()" class="w-full sm:w-auto bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black text-xs sm:text-sm px-5 py-2.5 rounded-xl shadow transition cursor-pointer flex items-center justify-center gap-1.5">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+              <span>Genera Bozza con Campi (${availCountTotal} disp.)</span>
             </button>
           </div>
         </div>
