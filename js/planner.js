@@ -279,11 +279,13 @@
         const title = this.getWeekdayTitleLabel(dStr);
         days.push({
           date: dStr,
+          isExtra: true,
           shortLabel: `${title.slice(0, 3)} ${this.formatDayDate(dStr)}`,
           titleLabel: title,
           fullLabel: `${title} ${this.formatDayDate(dStr)}`
         });
       });
+      days.sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
       return days;
     }
 
@@ -1654,29 +1656,49 @@
       const draftCount = (planner.draftMatches || []).length;
       const freeCourtHours = this.getFreeCourtHalfHoursCount(null, weekendDays) / 2;
       const freeCourtHoursLabel = Number.isInteger(freeCourtHours) ? `${freeCourtHours}h` : `${freeCourtHours.toFixed(1)}h`;
-      const weekendSummaryLabel = weekendDays.map(d => d.fullLabel).join(" • ");
+
+      const { satDate, sunDate, extraDates } = this.getTournamentWeekendDates(this.getAllMatches ? this.getAllMatches() : []);
 
       let html = `
         <div class="space-y-3.5">
-          <!-- Barra Superiore Compatta -->
-          <div class="bg-gradient-to-r from-slate-950 via-blue-950 to-indigo-950 rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 text-white shadow-md border border-yellow-400/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="bg-yellow-400 text-blue-950 text-[9.5px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full">Solo Admin</span>
-                <span class="text-[11px] text-blue-200 font-semibold truncate">${this.escapeHtml(weekendSummaryLabel)}</span>
+          <!-- Barra Superiore Compatta con Date Attive & + Giorno Extra -->
+          <div class="bg-gradient-to-r from-slate-950 via-blue-950 to-indigo-950 rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 text-white shadow-md border border-yellow-400/70 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="bg-yellow-400 text-blue-950 text-[9.5px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full">Solo Admin</span>
+                  <span class="text-[11px] text-blue-200 font-semibold">${weekendDays.length} ${weekendDays.length === 1 ? 'giorno attivo' : 'giorni attivi'}</span>
+                </div>
+                <h2 class="text-base sm:text-lg font-black tracking-tight mt-0.5">Disponibilità, Campi &amp; Genera</h2>
               </div>
-              <h2 class="text-base sm:text-lg font-black tracking-tight mt-0.5">Disponibilità, Campi &amp; Genera</h2>
+
+              <div class="flex items-center gap-2 flex-wrap flex-shrink-0">
+                <button type="button" onclick="app.toggleAddExtraDayPicker()" class="${this.showAddExtraDayPicker ? 'bg-yellow-400 text-blue-950 border-yellow-300' : 'bg-white/10 hover:bg-white/20 text-yellow-300 border-yellow-400/50'} font-black text-xs px-3 py-2 rounded-xl border transition cursor-pointer">
+                  ${this.showAddExtraDayPicker ? '✕ Chiudi Extra' : '+ Giorno Extra'}
+                </button>
+                <button type="button" onclick="app.switchTab('schedule')" class="bg-white/10 hover:bg-white/20 text-blue-100 font-semibold text-xs px-3 py-2 rounded-xl border border-white/15 transition cursor-pointer">
+                  Date Weekend
+                </button>
+                <button type="button" onclick="app.generateAutomaticWeekendDraft()" class="bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black text-xs px-4 py-2 rounded-xl shadow transition cursor-pointer flex items-center gap-1.5">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                  <span>Genera Bozza (${availCountTotal})</span>
+                </button>
+              </div>
             </div>
 
-            <div class="flex items-center gap-2 flex-wrap flex-shrink-0">
-              <button type="button" onclick="app.switchTab('schedule')" class="bg-white/10 hover:bg-white/20 text-blue-100 font-semibold text-xs px-3 py-2 rounded-xl border border-white/15 transition cursor-pointer">
-                Date Weekend
-              </button>
-              <button type="button" onclick="app.generateAutomaticWeekendDraft()" class="bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black text-xs px-4 py-2 rounded-xl shadow transition cursor-pointer flex items-center gap-1.5">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                <span>Genera Bozza (${availCountTotal})</span>
-              </button>
+            <!-- Pillole Giorni Attivi Sincronizzati col Calendario -->
+            <div class="flex items-center gap-1.5 flex-wrap pt-2 border-t border-white/10">
+              ${weekendDays.map(d => `
+                <span class="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-lg ${d.isExtra ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40' : 'bg-white/10 text-blue-100 border border-white/15'}">
+                  <span>${this.escapeHtml(d.fullLabel)}</span>
+                  ${d.isExtra ? `<button type="button" onclick="app.removeExtraWeekendDate('${d.date}')" title="Rimuovi ${this.escapeHtml(d.titleLabel)}" class="w-4 h-4 rounded bg-white/15 hover:bg-rose-500 text-white text-[10px] font-black inline-flex items-center justify-center cursor-pointer">✕</button>` : ''}
+                </span>
+              `).join('')}
             </div>
+
+            ${this.showAddExtraDayPicker && typeof this.renderAddExtraDayPanelHtml === "function"
+              ? this.renderAddExtraDayPanelHtml(satDate, sunDate, extraDates)
+              : ''}
           </div>
 
           <!-- Switcher 3 Passaggi Compatto -->
@@ -1908,13 +1930,14 @@
                               ${savedNote ? `<span title="${this.escapeHtml(savedNote)}" class="text-[10px] bg-amber-100 text-amber-900 px-1.5 py-0.2 rounded font-bold flex-shrink-0">📝</span>` : ''}
                             </div>
 
-                            <div class="flex items-center gap-1 flex-shrink-0">
+                            <div class="flex items-center gap-1 flex-wrap justify-end flex-shrink-0">
                               ${weekendDays.map(d => {
                                 const slot = this.getPlayerAvailabilityForDate(p.id, d.date);
                                 const on = !!slot;
                                 const isCustom = on && (slot.start !== DEFAULT_START_TIME || slot.end !== DEFAULT_END_TIME);
                                 const shortTime = isCustom ? ` ${slot.start.replace(':00','')}-${slot.end.replace(':00','')}` : '';
-                                const dayBtnText = d.titleLabel.slice(0, 3);
+                                const dayNum = d.date ? parseInt(d.date.slice(8, 10), 10) : "";
+                                const dayBtnText = dayNum ? `${d.titleLabel.slice(0, 3)} ${dayNum}` : d.titleLabel.slice(0, 3);
                                 return `
                                   <button type="button" onclick="app.togglePlayerDayAvailability('${safePid}', '${d.date}')" title="${on ? `Disponibile ${d.fullLabel} (${slot.start}–${slot.end}). Clicca per togliere.` : `Segna disponibile ${d.fullLabel} (14:00–19:00)`}" class="text-[11px] px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer inline-flex items-center gap-1 select-none ${on ? (isCustom ? 'bg-blue-600 hover:bg-blue-700 text-white border-blue-700' : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700') : 'bg-white hover:bg-blue-50 text-gray-600 border-gray-300'}">
                                     <span>${on ? '✓' : ''}${dayBtnText}</span>

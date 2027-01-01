@@ -1,6 +1,6 @@
 {
-  "version": "1.6.1",
-  "buildTime": 1798831300000,
-  "releasedAt": "2027-01-01T19:58:00+01:00",
-  "notes": "Calendario esclusivamente in vista griglia campi orizzontale stile Wansport (rimossa vista a schede)"
+  "version": "1.6.2",
+  "buildTime": 1798831800000,
+  "releasedAt": "2027-01-01T20:05:00+01:00",
+  "notes": "Fix definitivo selettore 'Altra data' con mini-calendario mensile HTML cliccabile (zero chiusure improvvise), rimozione user-select:none su input[type=date] e sincronizzazione automatica dei giorni extra tra Calendario e Pianifica"
 }

@@ -186,11 +186,12 @@
 
     getStoredExtraDates(satDate = null, sunDate = null) {
       const t = this.state.tournament || {};
-      const disabled = Array.isArray(t.disabledExtraDates) ? [...t.disabledExtraDates] : [];
+      const toList = (v) => Array.isArray(v) ? v : (v && typeof v === "object" ? Object.values(v) : []);
+      const disabled = [...toList(t.disabledExtraDates)];
       if (t.mondayDisabled && sunDate) disabled.push(this.addDaysToIsoDate(sunDate, 1));
       if (t.tuesdayDisabled && sunDate) disabled.push(this.addDaysToIsoDate(sunDate, 2));
       const raw = [
-        ...(Array.isArray(t.extraDates) ? t.extraDates : []),
+        ...toList(t.extraDates),
         ...(t.mondayDate ? [t.mondayDate] : []),
         ...(t.tuesdayDate ? [t.tuesdayDate] : [])
       ];
@@ -214,6 +215,9 @@
         } catch (e) {}
       }
       this.renderScheduleView();
+      if (typeof this.renderAdminPlannerView === "function") {
+        this.renderAdminPlannerView();
+      }
       if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
         window.scrollTo({ top: scrollY, behavior: "instant" });
         if (typeof requestAnimationFrame === 'function') {
@@ -309,6 +313,8 @@
       }
 
       if (!this.state.tournament) this.state.tournament = {};
+      if (satDate && !this.state.tournament.saturdayDate) this.state.tournament.saturdayDate = satDate;
+      if (sunDate && !this.state.tournament.sundayDate) this.state.tournament.sundayDate = sunDate;
       const { extraDates: existingExtra, disabledExtraDates } = this.getStoredExtraDates(satDate, sunDate);
       const nextDisabled = disabledExtraDates.filter(d => d !== iso);
       const normalized = this.normalizeExtraDatesList([...existingExtra, iso], satDate, sunDate, nextDisabled);
@@ -324,7 +330,8 @@
       delete this.state.tournament.tuesdayDisabled;
 
       this.scheduleSelectedDay = this.getExtraDayKey(iso);
-      this.persistTournamentDates(`Giorno extra aggiunto: ${this.getWeekdayTitleLabel(iso)} ${this.formatDate(iso)}!`);
+      this.plannerCourtGridDate = iso;
+      this.persistTournamentDates(`Giorno extra aggiunto: ${this.getWeekdayTitleLabel(iso)} ${this.formatDate(iso)} (attivo in Calendario e Pianifica)!`);
     }
 
     updateExtraWeekendDate(oldDate, newDate) {
@@ -402,25 +409,156 @@
       this.setWeekendDates(satStr, sunStr);
     }
 
-    toggleAddExtraDayPicker(forceState = null) {
-      if (!this.isAdmin) return;
+    refreshExtraDayPickerViews() {
       const scrollY = window.scrollY || window.pageYOffset || (document.documentElement ? document.documentElement.scrollTop : 0) || 0;
-      this.showAddExtraDayPicker = typeof forceState === "boolean" ? forceState : !this.showAddExtraDayPicker;
-      this.renderScheduleView();
+      if (this.currentTab === "admin-planner" && typeof this.renderAdminPlannerView === "function") {
+        this.renderAdminPlannerView();
+      } else {
+        this.renderScheduleView();
+      }
       window.scrollTo({ top: scrollY, behavior: "instant" });
       requestAnimationFrame(() => window.scrollTo({ top: scrollY, behavior: "instant" }));
     }
 
+    toggleAddExtraDayPicker(forceState = null) {
+      if (!this.isAdmin) return;
+      this.showAddExtraDayPicker = typeof forceState === "boolean" ? forceState : !this.showAddExtraDayPicker;
+      if (!this.showAddExtraDayPicker) {
+        this.showExtraDayCustomCalendar = false;
+      } else {
+        const { satDate } = this.getTournamentWeekendDates(this.getAllMatches());
+        const baseDt = this.parseIsoDateLocal(satDate) || new Date();
+        this.extraDayCalendarMonth = { year: baseDt.getFullYear(), month: baseDt.getMonth() };
+      }
+      this.refreshExtraDayPickerViews();
+    }
+
+    toggleExtraDayCustomCalendar() {
+      if (!this.isAdmin) return;
+      this.showExtraDayCustomCalendar = !this.showExtraDayCustomCalendar;
+      if (this.showExtraDayCustomCalendar && !this.extraDayCalendarMonth) {
+        const { satDate } = this.getTournamentWeekendDates(this.getAllMatches());
+        const baseDt = this.parseIsoDateLocal(satDate) || new Date();
+        this.extraDayCalendarMonth = { year: baseDt.getFullYear(), month: baseDt.getMonth() };
+      }
+      this.refreshExtraDayPickerViews();
+    }
+
+    shiftExtraDayCalendarMonth(delta) {
+      if (!this.isAdmin) return;
+      const cur = this.extraDayCalendarMonth || { year: new Date().getFullYear(), month: new Date().getMonth() };
+      const d = new Date(cur.year, cur.month + delta, 1, 12, 0, 0);
+      this.extraDayCalendarMonth = { year: d.getFullYear(), month: d.getMonth() };
+      this.refreshExtraDayPickerViews();
+    }
+
     confirmAddExtraWeekendDate(explicitDate = null) {
       if (!this.isAdmin) return;
-      const inputEl = document.getElementById("admin-weekend-add-extra-input");
-      const val = explicitDate || (inputEl ? inputEl.value : "");
+      const val = explicitDate || "";
       if (!val) {
-        this.showToast("Scegli prima una data per il giorno extra.", "warning");
+        this.showToast("Scegli prima una data dal calendario.", "warning");
         return;
       }
       this.showAddExtraDayPicker = false;
+      this.showExtraDayCustomCalendar = false;
       this.addExtraWeekendDate(val);
+    }
+
+    renderAddExtraDayPanelHtml(satDate, sunDate, extraDates = []) {
+      const suggestedDates = [
+        satDate ? this.addDaysToIsoDate(satDate, -1) : null, // Venerdì
+        sunDate ? this.addDaysToIsoDate(sunDate, 1) : null,  // Lunedì
+        sunDate ? this.addDaysToIsoDate(sunDate, 2) : null   // Martedì
+      ].filter(d => d && d !== satDate && d !== sunDate && !extraDates.includes(d));
+
+      const baseDt = this.parseIsoDateLocal(satDate) || new Date();
+      const calState = this.extraDayCalendarMonth || { year: baseDt.getFullYear(), month: baseDt.getMonth() };
+      const year = calState.year;
+      const month = calState.month;
+      const monthNames = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"];
+      const firstOfMonth = new Date(year, month, 1, 12, 0, 0);
+      const daysInMonth = new Date(year, month + 1, 0, 12, 0, 0).getDate();
+      // Lunedì = 0 ... Domenica = 6
+      const leadingBlanks = (firstOfMonth.getDay() + 6) % 7;
+      const todayIso = this.formatIsoDateLocal(new Date());
+
+      let calendarGridHtml = "";
+      if (this.showExtraDayCustomCalendar) {
+        const cells = [];
+        for (let b = 0; b < leadingBlanks; b++) {
+          cells.push(`<div></div>`);
+        }
+        for (let dayNum = 1; dayNum <= daysInMonth; dayNum++) {
+          const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+          const isSatOrSun = (iso === satDate || iso === sunDate);
+          const isAlreadyExtra = extraDates.includes(iso);
+          const isToday = iso === todayIso;
+
+          if (isSatOrSun) {
+            cells.push(`
+              <span title="Già impostato come Sabato o Domenica" class="h-8 rounded-lg bg-blue-600/80 text-white font-black text-xs flex items-center justify-center border border-blue-400/60 opacity-80 cursor-not-allowed">
+                ${dayNum}
+              </span>
+            `);
+          } else if (isAlreadyExtra) {
+            cells.push(`
+              <span title="Giorno extra già aggiunto" class="h-8 rounded-lg bg-emerald-500 text-slate-950 font-black text-xs flex items-center justify-center border border-emerald-300 shadow-xs">
+                ${dayNum}✓
+              </span>
+            `);
+          } else {
+            cells.push(`
+              <button type="button" onclick="app.confirmAddExtraWeekendDate('${iso}')" title="Aggiungi ${this.getWeekdayTitleLabel(iso)} ${this.formatDate(iso)}" class="h-8 rounded-lg ${isToday ? 'bg-yellow-400/25 text-yellow-200 ring-1 ring-yellow-400' : 'bg-white/10 text-white'} hover:bg-yellow-400 hover:text-blue-950 font-bold text-xs flex items-center justify-center transition cursor-pointer">
+                ${dayNum}
+              </button>
+            `);
+          }
+        }
+
+        calendarGridHtml = `
+          <div class="pt-2.5 border-t border-yellow-400/30">
+            <div class="max-w-xs mx-auto sm:mx-0 bg-slate-900/95 border border-yellow-400/40 rounded-xl p-3 space-y-2.5 shadow-lg">
+              <div class="flex items-center justify-between gap-2">
+                <button type="button" onclick="app.shiftExtraDayCalendarMonth(-1)" title="Mese precedente" class="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-yellow-300 font-black text-sm flex items-center justify-center cursor-pointer">‹</button>
+                <span class="text-xs font-black text-white tracking-wide uppercase">${monthNames[month]} ${year}</span>
+                <button type="button" onclick="app.shiftExtraDayCalendarMonth(1)" title="Mese successivo" class="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-yellow-300 font-black text-sm flex items-center justify-center cursor-pointer">›</button>
+              </div>
+              <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-black text-blue-300 uppercase">
+                <span>Lun</span><span>Mar</span><span>Mer</span><span>Gio</span><span>Ven</span><span>Sab</span><span>Dom</span>
+              </div>
+              <div class="grid grid-cols-7 gap-1">
+                ${cells.join('')}
+              </div>
+              <div class="flex items-center justify-between text-[10px] text-blue-200/80 pt-1 border-t border-white/10">
+                <span>Tocca un giorno per aggiungerlo subito</span>
+                <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span> Extra</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="bg-slate-950/80 border border-yellow-400/50 rounded-xl p-3 space-y-2.5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-[11px] font-black text-yellow-300 mr-1">Scelta rapida:</span>
+              ${suggestedDates.length > 0 ? suggestedDates.map(d => `
+                <button type="button" onclick="app.confirmAddExtraWeekendDate('${d}')" class="text-[11px] font-bold bg-yellow-400/20 hover:bg-yellow-400 text-yellow-200 hover:text-blue-950 border border-yellow-400/50 px-2.5 py-1 rounded-lg transition cursor-pointer">
+                  + ${this.getWeekdayTitleLabel(d)} (${this.formatDayDate(d)})
+                </button>
+              `).join('') : `<span class="text-[11px] text-blue-200/70 italic">Giorni vicini già aggiunti</span>`}
+            </div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button type="button" onclick="app.toggleExtraDayCustomCalendar()" class="text-[11px] font-black px-3 py-1.5 rounded-lg border transition cursor-pointer inline-flex items-center gap-1.5 ${this.showExtraDayCustomCalendar ? 'bg-yellow-400 text-blue-950 border-yellow-300' : 'bg-white/15 hover:bg-white/25 text-white border-white/25'}">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                <span>${this.showExtraDayCustomCalendar ? 'Nascondi Calendario' : 'Altra data'}</span>
+              </button>
+            </div>
+          </div>
+          ${calendarGridHtml}
+        </div>
+      `;
     }
 
     openDatePicker(inputId, evt) {
@@ -1494,7 +1632,7 @@
         { key: "sabato", label: "SABATO", titleLabel: "Sabato", date: satDate, matches: satMatches },
         { key: "domenica", label: "DOMENICA", titleLabel: "Domenica", date: sunDate, matches: sunMatches },
         ...extraDayEntries
-      ];
+      ].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
       const dayTitles = weekendDays.map(d => d.titleLabel);
       const daysJoinE = dayTitles.length > 1 ? `${dayTitles.slice(0, -1).join(', ')} e ${dayTitles[dayTitles.length - 1]}` : dayTitles[0];
       const daysJoinO = dayTitles.length > 1 ? `${dayTitles.slice(0, -1).join(', ')} o ${dayTitles[dayTitles.length - 1]}` : dayTitles[0];
@@ -1836,33 +1974,7 @@
                 </div>
               </div>
 
-              ${this.showAddExtraDayPicker ? (() => {
-                const suggestedDates = [
-                  satDate ? this.addDaysToIsoDate(satDate, -1) : null, // Venerdì
-                  sunDate ? this.addDaysToIsoDate(sunDate, 1) : null,  // Lunedì
-                  sunDate ? this.addDaysToIsoDate(sunDate, 2) : null   // Martedì
-                ].filter(d => d && d !== satDate && d !== sunDate && !extraDates.includes(d));
-                const defaultExtraVal = suggestedDates[0] || (sunDate ? this.addDaysToIsoDate(sunDate, 1) : this.formatIsoDateLocal(new Date()));
-                return `
-                  <div class="bg-slate-950/75 border border-yellow-400/50 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div class="flex items-center gap-1.5 flex-wrap">
-                      <span class="text-[11px] font-black text-yellow-300 mr-1">Scelta rapida:</span>
-                      ${suggestedDates.map(d => `
-                        <button type="button" onclick="app.confirmAddExtraWeekendDate('${d}')" class="text-[11px] font-bold bg-yellow-400/20 hover:bg-yellow-400 text-yellow-200 hover:text-blue-950 border border-yellow-400/50 px-2.5 py-1 rounded-lg transition cursor-pointer">
-                          + ${this.getWeekdayTitleLabel(d)} (${this.formatDayDate(d)})
-                        </button>
-                      `).join('')}
-                    </div>
-                    <div class="flex items-center gap-1.5 flex-wrap">
-                      <span class="text-[11px] text-blue-200 font-semibold">Altra data:</span>
-                      <input type="date" id="admin-weekend-add-extra-input" value="${defaultExtraVal}" class="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-white text-slate-900 border border-yellow-400 focus:outline-none focus:ring-2 focus:ring-yellow-400">
-                      <button type="button" onclick="app.confirmAddExtraWeekendDate()" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs px-3 py-1.5 rounded-lg shadow transition cursor-pointer">
-                        Aggiungi
-                      </button>
-                    </div>
-                  </div>
-                `;
-              })() : ''}
+              ${this.showAddExtraDayPicker ? this.renderAddExtraDayPanelHtml(satDate, sunDate, extraDates) : ''}
             </div>
           </div>
         `;
